@@ -77,3 +77,36 @@ export async function decryptRecoveryDraft(payload, password, revision) {
     campaignDraft: draft.campaignDraft,
   };
 }
+
+function sameValue(before, after) {
+  if (before === after) return true;
+  if (Array.isArray(before) || Array.isArray(after)) {
+    return Array.isArray(before) && Array.isArray(after) &&
+      before.length === after.length &&
+      before.every((value, index) => sameValue(value, after[index]));
+  }
+  if (!isObject(before) || !isObject(after)) return false;
+  const keys = Object.keys(before);
+  return keys.length === Object.keys(after).length &&
+    keys.every((key) => Object.hasOwn(after, key) && sameValue(before[key], after[key]));
+}
+
+// Distinct transactions can have the same merchant, date and amount.
+export function compareDraftTransactions(before, after) {
+  const remaining = new Map(before.map((transaction) => [transaction.id, transaction]));
+  const added = [];
+  const changed = [];
+  for (const transaction of after) {
+    const saved = remaining.get(transaction.id);
+    if (!saved) added.push(transaction);
+    else if (!sameValue(saved, transaction)) changed.push({ before: saved, after: transaction });
+    remaining.delete(transaction.id);
+  }
+  return { added, changed, removed: Array.from(remaining.values()) };
+}
+
+export function changedTransactionFields(before, after) {
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
+    (field) => field !== 'id' && !sameValue(before[field], after[field]),
+  );
+}

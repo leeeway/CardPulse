@@ -63,6 +63,16 @@ const submitPasswordChange = async (current, next) => {
   await page.getByLabel('确认新密码', { exact: true }).fill(next);
   await button('确认修改密码').click();
 };
+const reviewSavedTransaction = async () => {
+  await page.locator('.transactions-section tbody tr')
+    .filter({ hasText: 'SYNTHETIC BACKUP TRANSACTION' })
+    .getByRole('button', { name: '核对交易' })
+    .click();
+  await dialog().getByLabel('分类').selectOption('fee');
+  await dialog().getByLabel('支付渠道').selectOption('applePay');
+  await button('应用修正').click();
+  await expect(dialog()).toBeHidden();
+};
 const readSaved = async (file, value) =>
   decryptWorkspace(parseBackup(await readFile(file, 'utf8')), value);
 const draftFileFor = (vaultContents) => {
@@ -169,6 +179,22 @@ try {
       amount: '12.34',
       currency: 'HKD',
       direction: 'debit',
+      category: 'spend',
+      channel: { key: 'standard', uncertain: true, pulse: false },
+    }, {
+      id: 'removed-transaction',
+      statementId: 'deleted-statement',
+      day: date,
+      description: 'SYNTHETIC REMOVED TRANSACTION',
+      amount: '15.00',
+      currency: 'HKD',
+      direction: 'debit',
+      sources: [{ fileName: 'removed-synthetic.csv', row: 2 }],
+    }],
+    statements: [{
+      id: 'deleted-statement',
+      fileName: 'removed-synthetic.csv',
+      transactionCount: 1,
     }],
     exchangeRate: legacyRate,
   };
@@ -285,12 +311,19 @@ try {
 
   const oldVault = await readFile(vaultFile);
   const oldDraft = draftFileFor(oldVault);
+  await reviewSavedTransaction();
+  await page.getByText('查看结单与对账', { exact: false }).click();
+  await page.evaluate(() => { window.confirm = () => true; });
+  await button('删除结单').click();
   await page.locator('input[accept=".pdf,.csv"]').setInputFiles({
     name: 'recovery-draft.csv',
     mimeType: 'text/csv',
-    buffer: Buffer.from(
-      `day,description,amount,currency,direction\n${date},SYNTHETIC DRAFT TRANSACTION,23.45,HKD,debit`,
-    ),
+    buffer: Buffer.from([
+      'day,description,amount,currency,direction',
+      ...Array.from({ length: 26 }, (_, index) =>
+        `${date},SYNTHETIC DRAFT TRANSACTION ${index + 1},23.45,HKD,debit`,
+      ),
+    ].join('\n')),
   });
   await confirmStatementImport(page);
   await applyRate('0.96');
@@ -339,13 +372,38 @@ try {
   await unlock(nextPassword);
   await expect(preview()).toContainText('未应用的汇率输入 0.97');
   await expect(preview()).toContainText('未提交的活动表单 SYNTHETIC DRAFT FORM');
-  await expect(preview().getByRole('row', { name: '交易记录 1 0 0' })).toBeVisible();
+  await expect(preview().getByRole('row', { name: '交易记录 26 1 1' })).toBeVisible();
+  const changes = preview().getByRole('region', { name: '逐笔交易变更' });
+  const pager = changes.getByRole('navigation', { name: '草稿交易分页' });
+  await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  await expect(changes.getByRole('button', { name: /SYNTHETIC DRAFT TRANSACTION 26 / })).toHaveCount(0);
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await expect(pager).toContainText('第 26–26 笔，共 26 笔');
+  await changes.getByRole('button', { name: /SYNTHETIC DRAFT TRANSACTION 26 / }).click();
+  await expect(changes.getByRole('row', { name: '金额 23.45' })).toBeVisible();
+  await expect(changes.getByRole('row', { name: /文件来源.*recovery-draft.csv.*CSV 第 27 行/ })).toBeVisible();
+  await changes.getByRole('button', { name: '修改交易 1' }).click();
+  await changes.getByRole('button', { name: /SYNTHETIC BACKUP TRANSACTION/ }).click();
+  await expect(changes.getByRole('columnheader', { name: '正式账本' })).toBeVisible();
+  await expect(changes.getByRole('columnheader', { name: '恢复草稿' })).toBeVisible();
+  await expect(changes.getByRole('row', { name: '分类 消费 费用 / 利息' })).toBeVisible();
+  await expect(changes.getByRole('row', { name: '支付渠道 待确认渠道 Apple Pay' })).toBeVisible();
+  await expect(changes.getByRole('rowheader', { name: '金额' })).toHaveCount(0);
+  await changes.getByRole('button', { name: '删除交易 1' }).click();
+  await changes.getByRole('button', { name: /SYNTHETIC REMOVED TRANSACTION/ }).click();
+  await expect(changes.getByRole('row', { name: '金额 15.00' })).toBeVisible();
+  await expect(changes.getByRole('columnheader', { name: '恢复草稿' })).toHaveCount(0);
+  await changes.getByRole('button', { name: '新增交易 26' }).click();
+  await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await button('返回锁定').click();
   await unlock(nextPassword);
   await expect(preview()).toContainText('SYNTHETIC DRAFT FORM');
   await button('恢复草稿').click();
   await expect(rateField()).toHaveValue('0.97');
   await expect(page.locator('.campaign-form').getByLabel('活动名称')).toHaveValue('SYNTHETIC DRAFT FORM');
+  await expect(page.locator('.transactions-section tbody')).not.toContainText('SYNTHETIC REMOVED TRANSACTION');
+  await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC DRAFT TRANSACTION');
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await waitForDraft();
   await forceQuit();
@@ -362,8 +420,10 @@ try {
   await unlock(nextPassword);
   await expect(rateField()).toHaveValue('');
   await expect(preview()).toHaveCount(0);
+  await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC REMOVED TRANSACTION');
 
   await applyRate('0.98');
+  await reviewSavedTransaction();
   await waitForDraft();
   await forceQuit();
   app = await launch();
@@ -371,10 +431,15 @@ try {
   await unlock(nextPassword);
   await expect(preview()).toContainText('参考汇率 未设置 → 0.98');
   await button('恢复草稿').click();
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await submitSave(nextPassword);
   await expect(dialog()).toBeHidden();
   const finalVault = await readFile(vaultFile);
-  assert.equal((await readSaved(vaultFile, nextPassword)).exchangeRate.rate, 0.98);
+  const finalWorkspace = await readSaved(vaultFile, nextPassword);
+  assert.equal(finalWorkspace.exchangeRate.rate, 0.98);
+  const savedReview = finalWorkspace.transactions.find(({ id }) => id === 'backup-transaction');
+  assert.equal(savedReview.category, 'fee');
+  assert.equal(savedReview.channel.key, 'applePay');
   assert.deepEqual(await readdir(draftDirectory), []);
   await forceQuit();
   app = await launch();

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { compareDraftTransactions } from '../core/recovery-draft.js';
+import RecoveryTransactionChanges from './RecoveryTransactionChanges.jsx';
 
 function countChanges(before, after) {
   const previous = new Map(before.map((record) => [record.id, record]));
@@ -28,15 +30,26 @@ export default function RecoveryDraftDialog({
     dialog.showModal();
     return () => dialog.close();
   }, []);
+  const recovered = snapshot?.workspace;
+  const transactions = useMemo(
+    () => recovered && compareDraftTransactions(workspace.transactions, recovered.transactions),
+    [workspace, recovered],
+  );
+  const hasTransactionChanges = transactions && Object.values(transactions).some(
+    (group) => group.length > 0,
+  );
   const preview = useMemo(() => {
-    const recovered = snapshot?.workspace;
     if (!recovered) return [];
     return [
-      ['交易记录', countChanges(workspace.transactions, recovered.transactions)],
+      ['交易记录', {
+        added: transactions.added.length,
+        changed: transactions.changed.length,
+        removed: transactions.removed.length,
+      }],
       ['结单', countChanges(workspace.statements, recovered.statements)],
       ['自定义活动', countChanges(workspace.campaigns, recovered.campaigns)],
     ];
-  }, [workspace, snapshot]);
+  }, [workspace, recovered, transactions]);
   const rate = (value) => value ? String(value.rate) : t('未设置');
   const newRate = snapshot?.workspace?.exchangeRate;
   const rateChanged = snapshot?.workspace &&
@@ -55,53 +68,64 @@ export default function RecoveryDraftDialog({
       <div className="modal-header">
         <h2 id="recovery-draft-title">{t('预览恢复草稿')}</h2>
       </div>
-      <p id="recovery-draft-help">
-        {t(snapshot
-          ? '恢复只会把草稿带回工作区。核对并应用表单后，仍需手动保存到加密库。'
-          : '无法读取恢复草稿。你可以丢弃它，或保留文件并打开已保存的账本。')}
-      </p>
-      {snapshot && (
-        <>
-          <p className="muted small">
-            {t('草稿保存于 {time}', { time: new Date(snapshot.savedAt).toLocaleString(locale) })}
-          </p>
-          {preview.length > 0 && (
-            <table className="recovery-draft-table">
-              <thead>
-                <tr>
-                  {['项目', '新增', '修改', '删除'].map((label) => (
-                    <th key={label} scope="col">{t(label)}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {preview.map(([label, counts]) => (
-                  <tr key={label}>
-                    <th scope="row">{t(label)}</th>
-                    <td>{counts.added}</td>
-                    <td>{counts.changed}</td>
-                    <td>{counts.removed}</td>
+      <div className="recovery-draft-body">
+        <p id="recovery-draft-help">
+          {t(snapshot
+            ? '恢复只会把草稿带回工作区。核对并应用表单后，仍需手动保存到加密库。'
+            : '无法读取恢复草稿。你可以丢弃它，或保留文件并打开已保存的账本。')}
+        </p>
+        {snapshot && (
+          <>
+            <p className="muted small">
+              {t('草稿保存于 {time}', { time: new Date(snapshot.savedAt).toLocaleString(locale) })}
+            </p>
+            {preview.length > 0 && (
+              <table className="recovery-draft-table">
+                <thead>
+                  <tr>
+                    {['项目', '新增', '修改', '删除'].map((label) => (
+                      <th key={label} scope="col">{t(label)}</th>
+                    ))}
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {rateChanged && (
-            <p>{t('参考汇率 {before} → {after}', {
-              before: rate(workspace.exchangeRate), after: rate(newRate),
-            })}</p>
-          )}
-          {snapshot.rateDraft !== null && (
-            <p>{t('未应用的汇率输入 {value}', { value: snapshot.rateDraft || t('空白') })}</p>
-          )}
-          {snapshot.campaignDraft && (
-            <p>{t('未提交的活动表单 {name}', {
-              name: snapshot.campaignDraft.name || t('未命名活动'),
-            })}</p>
-          )}
-        </>
-      )}
-      {error && <p className="error" role="alert">{t(error)}</p>}
+                </thead>
+                <tbody>
+                  {preview.map(([label, counts]) => (
+                    <tr key={label}>
+                      <th scope="row">{t(label)}</th>
+                      <td>{counts.added}</td>
+                      <td>{counts.changed}</td>
+                      <td>{counts.removed}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+            {rateChanged && (
+              <p>{t('参考汇率 {before} → {after}', {
+                before: rate(workspace.exchangeRate), after: rate(newRate),
+              })}</p>
+            )}
+            {snapshot.rateDraft !== null && (
+              <p>{t('未应用的汇率输入 {value}', { value: snapshot.rateDraft || t('空白') })}</p>
+            )}
+            {snapshot.campaignDraft && (
+              <p>{t('未提交的活动表单 {name}', {
+                name: snapshot.campaignDraft.name || t('未命名活动'),
+              })}</p>
+            )}
+          </>
+        )}
+        {hasTransactionChanges && (
+          <RecoveryTransactionChanges
+            changes={transactions}
+            savedStatements={workspace.statements}
+            draftStatements={recovered.statements}
+            locale={locale}
+            t={t}
+          />
+        )}
+        {error && <p className="error" role="alert">{t(error)}</p>}
+      </div>
       <div className="form-actions">
         <button type="button" className="btn btn-ghost" disabled={busy}
           onClick={() => onAction('lock')}>

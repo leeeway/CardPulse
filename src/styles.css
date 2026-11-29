@@ -987,10 +987,24 @@ footer a {
   color: var(--text-main);
 }
 .modal-content.recovery-draft {
-  max-width: 540px;
+  max-width: 680px;
   max-height: calc(100dvh - 32px);
-  overflow: auto;
+  padding: clamp(16px, 4vw, 26px);
   overflow-wrap: anywhere;
+}
+.recovery-draft[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.recovery-draft-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.recovery-draft > .form-actions {
+  flex-shrink: 0;
+  flex-wrap: wrap;
 }
 .recovery-draft-table {
   margin: 12px 0;
@@ -1004,6 +1018,72 @@ footer a {
 .recovery-draft-table th {
   padding: 6px;
   text-align: right;
+}
+.recovery-transactions {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+}
+.recovery-transactions h3 {
+  font-size: 15px;
+}
+.recovery-transaction-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.recovery-transaction-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.recovery-transaction-list > li + li {
+  border-top: 1px solid var(--border);
+}
+.recovery-transaction-toggle {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.recovery-transaction-toggle::after {
+  content: '▸';
+}
+.recovery-transaction-toggle[aria-expanded='true']::after {
+  content: '▾';
+}
+.recovery-transaction-toggle:hover,
+.recovery-transaction-toggle[aria-expanded='true'] {
+  background: var(--bg-card-hover);
+}
+.recovery-transaction-fields {
+  width: 100%;
+  table-layout: fixed;
+  font-size: 12px;
+}
+.recovery-transaction-fields :is(th, td) {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-wrap;
+}
+.recovery-transaction-fields th:first-child {
+  width: 27%;
 }
 .modal-content.batch-review {
   max-width: 640px;

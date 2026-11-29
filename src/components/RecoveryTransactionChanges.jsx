@@ -1,0 +1,200 @@
+import React, { useState } from 'react';
+import { bankOf, cardName, getBank } from '../core/banks.js';
+import { channelText } from '../core/i18n.js';
+import { categoryForTransaction, categoryText } from '../core/review.js';
+import { changedTransactionFields } from '../core/recovery-draft.js';
+
+const PAGE_SIZE = 25;
+const GROUPS = [
+  ['added', '新增交易 {count}'],
+  ['changed', '修改交易 {count}'],
+  ['removed', '删除交易 {count}'],
+];
+const FIELDS = {
+  __proto__: null,
+  description: '商户与描述',
+  day: '记账日期',
+  transactionDay: '交易日期',
+  currency: '币种',
+  amount: '金额',
+  direction: '收支方向',
+  category: '分类',
+  channel: '支付渠道',
+  bankId: '银行',
+  ruleId: '卡片',
+  last4: '卡号末四位',
+  statementId: '结单',
+  sources: '文件来源',
+  notes: '交易备注',
+  rawLine: '结单原文',
+  reviewHistory: '修改记录',
+};
+const SNAPSHOT_FIELDS = Object.keys(FIELDS).filter(
+  (field) => !['rawLine', 'reviewHistory', 'statementId'].includes(field),
+);
+
+function literal(value) {
+  if (value == null) return '—';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+function channelName(channel, t) {
+  if (!channel) return '—';
+  return channel.uncertain ? t('待确认渠道') : t(channelText(channel.key));
+}
+
+function fieldValue(tx, field, statements, locale, t) {
+  const value = tx[field];
+  switch (field) {
+    case 'direction':
+      return t(value === 'credit' ? '入账 / 退款 / 还款' : '支出');
+    case 'category':
+      return t(categoryText(categoryForTransaction(tx)));
+    case 'channel':
+      return channelName(value, t);
+    case 'bankId': {
+      const bank = getBank(bankOf(tx));
+      return (locale === 'zh-TW' ? bank?.traditional : bank?.name) || literal(value);
+    }
+    case 'ruleId':
+      return value ? t(cardName(value)) : '—';
+    case 'statementId':
+      return statements.find(({ id }) => id === value)?.fileName || literal(value);
+    case 'notes':
+      return value?.join('\n') || '—';
+    case 'sources':
+      return value?.map(({ fileName, page, row }) => {
+        if (row) return `${fileName} · ${t('CSV 第 {row} 行', { row })}`;
+        if (page) return `${fileName} · ${t('PDF 第 {page} 页', { page })}`;
+        return fileName;
+      }).join('\n') || '—';
+    case 'reviewHistory':
+      return value?.map(({ at, before, after }) => {
+        const describe = (item) => `${t(categoryText(item.category))} · ${channelName(item.channel, t)}`;
+        return `${new Date(at).toLocaleString(locale)} · ${describe(before)} → ${describe(after)}`;
+      }).join('\n') || '—';
+    default:
+      return value === '' ? '—' : literal(value);
+  }
+}
+
+function TransactionDetails({ before, after, savedStatements, draftStatements, locale, t }) {
+  const isModified = Boolean(before && after);
+  const fields = isModified ? changedTransactionFields(before, after) : SNAPSHOT_FIELDS;
+  return (
+    <table className="recovery-transaction-fields">
+      <thead>
+        <tr>
+          <th scope="col">{t('字段')}</th>
+          {before && <th scope="col">{t('正式账本')}</th>}
+          {after && <th scope="col">{t('恢复草稿')}</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {fields.map((field) => {
+          let saved = before && fieldValue(before, field, savedStatements, locale, t);
+          let draft = after && fieldValue(after, field, draftStatements, locale, t);
+          // Distinguish a storage-only change when both formatted values agree.
+          if (isModified && saved === draft) {
+            saved = JSON.stringify(before[field]) ?? '—';
+            draft = JSON.stringify(after[field]) ?? '—';
+          }
+          return (
+            <tr key={field}>
+              <th scope="row">{FIELDS[field] ? t(FIELDS[field]) : field}</th>
+              {before && <td>{saved}</td>}
+              {after && <td>{draft}</td>}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+export default function RecoveryTransactionChanges({ changes, ...details }) {
+  const { t } = details;
+  const [group, setGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
+  const [page, setPage] = useState(0);
+  const [expandedId, setExpandedId] = useState(null);
+  const rows = changes[group];
+  const start = page * PAGE_SIZE;
+  const pageCount = Math.ceil(rows.length / PAGE_SIZE);
+  const goTo = (nextPage) => {
+    setPage(nextPage);
+    setExpandedId(null);
+  };
+  return (
+    <section className="recovery-transactions" aria-labelledby="recovery-transactions-title">
+      <h3 id="recovery-transactions-title">{t('逐笔交易变更')}</h3>
+      <div className="recovery-transaction-controls">
+        {GROUPS.map(([key, label]) => (
+          <button
+            key={key}
+            className={group === key ? 'btn btn-primary' : 'btn btn-secondary'}
+            type="button"
+            aria-pressed={group === key}
+            disabled={!changes[key].length}
+            onClick={() => {
+              setGroup(key);
+              goTo(0);
+            }}
+          >
+            {t(label, { count: changes[key].length })}
+          </button>
+        ))}
+      </div>
+      {pageCount > 1 && (
+        <nav className="recovery-transaction-controls" aria-label={t('草稿交易分页')}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={page === 0}
+            onClick={() => goTo(page - 1)}
+          >
+            {t('上一页')}
+          </button>
+          <span aria-live="polite">
+            {t('第 {start}–{end} 笔，共 {count} 笔', {
+              start: start + 1,
+              end: Math.min(start + PAGE_SIZE, rows.length),
+              count: rows.length,
+            })}
+          </span>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={page + 1 === pageCount}
+            onClick={() => goTo(page + 1)}
+          >
+            {t('下一页')}
+          </button>
+        </nav>
+      )}
+      <ul className="recovery-transaction-list">
+        {rows.slice(start, start + PAGE_SIZE).map((row) => {
+          const before = group === 'changed' ? row.before : group === 'removed' ? row : null;
+          const after = group === 'changed' ? row.after : group === 'added' ? row : null;
+          const tx = after || before;
+          const expanded = expandedId === tx.id;
+          return (
+            <li key={tx.id}>
+              <button
+                type="button"
+                className="recovery-transaction-toggle"
+                aria-expanded={expanded}
+                onClick={() => setExpandedId(expanded ? null : tx.id)}
+              >
+                <strong>{tx.description}</strong>
+                <span className="muted small">
+                  {tx.day} · {tx.direction === 'credit' ? '−' : '+'}{tx.amount} {tx.currency}
+                </span>
+              </button>
+              {expanded && <TransactionDetails before={before} after={after} {...details} />}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
