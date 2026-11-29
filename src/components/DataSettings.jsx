@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { WifiOff, RefreshCw } from 'lucide-react';
 export default function DataSettings({
   rateInfo,
@@ -6,21 +6,11 @@ export default function DataSettings({
   rateBusy,
   onApplyRate,
   onFetchRate,
+  draft,
   onDraftChange,
   t,
 }) {
-  const [draft, setDraft] = useState(() =>
-    rateInfo.rate ? String(rateInfo.rate) : '',
-  );
-  useEffect(
-    () => setDraft(rateInfo.rate ? String(rateInfo.rate) : ''),
-    [rateInfo.rate],
-  );
-  const editing = draft !== (rateInfo.rate ? String(rateInfo.rate) : '');
-  useEffect(() => {
-    onDraftChange?.(editing);
-    return () => onDraftChange?.(false);
-  }, [editing, onDraftChange]);
+  const savedRate = rateInfo.rate ? String(rateInfo.rate) : '';
   return (
     <section className="panel data-settings" aria-labelledby="offline-heading">
       <div className="section-heading">
@@ -44,7 +34,7 @@ export default function DataSettings({
         className="rate-controls"
         onSubmit={(e) => {
           e.preventDefault();
-          if (onApplyRate(draft)) setDraft(String(Number(draft)));
+          if (onApplyRate(draft ?? savedRate)) onDraftChange(null);
         }}
       >
         <label className="field">
@@ -54,9 +44,11 @@ export default function DataSettings({
             type="text"
             inputMode="decimal"
             placeholder="0.9300"
-            value={draft}
+            value={draft ?? savedRate}
             disabled={disabled}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) =>
+              onDraftChange(e.target.value === savedRate ? null : e.target.value)
+            }
           />
         </label>
         <button className="btn btn-secondary" type="submit" disabled={disabled}>
@@ -68,7 +60,7 @@ export default function DataSettings({
           disabled={disabled}
           onClick={async () => {
             const info = await onFetchRate();
-            if (info) setDraft(String(info.rate));
+            if (info) onDraftChange(null);
           }}
         >
           <RefreshCw size={14} />

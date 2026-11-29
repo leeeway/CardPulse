@@ -1,16 +1,19 @@
 import { _electron as electron, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { encryptData } from '../src/core/crypto.js';
 import { decryptWorkspace, parseBackup, serializeBackup } from '../src/core/backup.js';
 import { getHongKongDate } from '../src/core/rewards.js';
 import { emptyWorkspace } from '../src/core/workspace.js';
+import { confirmStatementImport } from '../tests/browser/import-preview.js';
 
 const profile = await realpath(await mkdtemp(join(tmpdir(), 'cardpulse-vault-recovery-')));
 const vaultFile = join(profile, 'vault.cardpulse');
+const draftDirectory = join(profile, 'vault-drafts');
 const sourceFile = join(profile, 'old-export.cardpulse');
 const failedCopyFile = join(profile, 'failed-copy.cardpulse');
 const failedRestoreCopy = join(profile, 'copy-before-failed-restore.cardpulse');
@@ -34,6 +37,7 @@ const launch = () => electron.launch({
 
 let app;
 let page;
+let completed = false;
 const button = (name) => page.getByRole('button', { name, exact: true });
 const dialog = () => page.getByRole('dialog');
 const rateField = () => page.getByLabel('参考汇率（1 HKD = CNY）', { exact: true });
@@ -47,13 +51,34 @@ const applyRate = async (value) => {
   await rateField().fill(value);
   await button('应用手动汇率').click();
 };
-const submitSave = async () => {
+const submitSave = async (value = password) => {
   await button('保存到加密库').click();
-  await fillPassword(password);
+  await fillPassword(value);
   await button('加密保存').click();
+};
+const submitPasswordChange = async (current, next) => {
+  await button('修改保险库密码').click();
+  await page.getByLabel('当前密码', { exact: true }).fill(current);
+  await page.getByLabel('新密码', { exact: true }).fill(next);
+  await page.getByLabel('确认新密码', { exact: true }).fill(next);
+  await button('确认修改密码').click();
 };
 const readSaved = async (file, value) =>
   decryptWorkspace(parseBackup(await readFile(file, 'utf8')), value);
+const draftFileFor = (vaultContents) => {
+  const revision = createHash('sha256').update(parseBackup(vaultContents.toString())).digest('hex');
+  return join(draftDirectory, `${revision}.cardpulse`);
+};
+const waitForDraft = () => expect(page.getByRole('status'))
+  .toContainText('恢复草稿已在本机加密保存。');
+const preview = () => page.getByRole('dialog', { name: '预览恢复草稿' });
+const forceQuit = async () => {
+  const runningApp = app.process();
+  const exited = once(runningApp, 'exit');
+  assert.equal(runningApp.kill('SIGKILL'), true);
+  await exited;
+  app = null;
+};
 const stubBackupDialogs = async (saveTo, { failCopy = false } = {}) => {
   await app.evaluate(({ dialog }, { sourceFile, saveTo, failCopy }) => {
     const fs = process.getBuiltinModule('node:fs/promises');
@@ -120,6 +145,7 @@ try {
     };
   });
   await applyRate('0.93');
+  await waitForDraft();
   await submitSave();
   await expect.poll(() => app.evaluate(() => globalThis.__vaultReadyToPublish)).toBe(true);
   await app.evaluate(({ BrowserWindow, dialog }) => {
@@ -131,11 +157,7 @@ try {
     BrowserWindow.getAllWindows().length), 1);
   assert.equal((await temporaryFiles()).length, 1);
   assert.deepEqual(await readFile(vaultFile), lastGoodSave);
-  const runningApp = app.process();
-  const exited = once(runningApp, 'exit');
-  assert.equal(runningApp.kill('SIGKILL'), true);
-  await exited;
-  app = null;
+  await forceQuit();
 
   const legacyRate = { rate: 10001, date, source: 'Frankfurter' };
   const restoredWorkspace = {
@@ -154,10 +176,29 @@ try {
   await writeFile(sourceFile, source, { mode: 0o600 });
   app = await launch();
   page = await app.firstWindow();
+  await unlock('wrong password');
+  await expect(dialog().getByRole('alert')).toContainText('密码不正确');
+  await expect(preview()).toHaveCount(0);
+  await button('取消').click();
   await unlock(password);
-  await expect(rateField()).toHaveValue('0.92');
+  await expect(preview()).toContainText('参考汇率 0.92 → 0.93');
   assert.deepEqual(await temporaryFiles(), []);
   assert.deepEqual(await readFile(vaultFile), lastGoodSave);
+  await button('恢复草稿').click();
+  await expect(rateField()).toHaveValue('0.93');
+  await expect(page.getByRole('status')).toContainText('有未保存的修改');
+  assert.deepEqual(await readFile(vaultFile), lastGoodSave);
+  await page.evaluate(() => {
+    const confirm = window.confirm;
+    window.confirm = () => {
+      window.confirm = confirm;
+      return true;
+    };
+  });
+  await button('锁定保险库').click();
+  await unlock(password);
+  await expect(preview()).toHaveCount(0);
+  await expect(rateField()).toHaveValue('0.92');
 
   // Cancel the confirmation when edits are open, then simulate cancellation,
   // write failure and a name collision in the native safety-copy dialog.
@@ -241,7 +282,126 @@ try {
   await expect(dialog()).toBeHidden();
   await expect(page.locator('tbody')).toContainText('SYNTHETIC BACKUP TRANSACTION');
   console.log('PASS: native vault save failure, retry, close protection, force-kill recovery, and non-destructive backup restore.');
+
+  const oldVault = await readFile(vaultFile);
+  const oldDraft = draftFileFor(oldVault);
+  await page.locator('input[accept=".pdf,.csv"]').setInputFiles({
+    name: 'recovery-draft.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      `day,description,amount,currency,direction\n${date},SYNTHETIC DRAFT TRANSACTION,23.45,HKD,debit`,
+    ),
+  });
+  await confirmStatementImport(page);
+  await applyRate('0.96');
+  await rateField().fill('0.97');
+  await button('添加活动').click();
+  await page.locator('.campaign-form').getByLabel('活动名称').fill('SYNTHETIC DRAFT FORM');
+  await waitForDraft();
+  const oldDraftBytes = await readFile(oldDraft, 'utf8');
+  assert.doesNotMatch(oldDraftBytes, /SYNTHETIC DRAFT|0\.97|legacy backup smoke password/);
+  assert.deepEqual(await readFile(vaultFile), oldVault);
+
+  const nextPassword = 'rotated draft smoke password';
+  await app.evaluate(() => {
+    const fs = process.getBuiltinModule('node:fs/promises');
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      if (to.endsWith('vault.cardpulse')) {
+        globalThis.__rekeyReadyToPublish = true;
+        await new Promise(() => {});
+      }
+      return rename(from, to);
+    };
+  });
+  await submitPasswordChange(backupPassword, nextPassword);
+  await expect.poll(() => app.evaluate(() => globalThis.__rekeyReadyToPublish)).toBe(true);
+  assert.deepEqual(await readFile(vaultFile), oldVault);
+  assert.equal((await readdir(draftDirectory)).length, 2);
+  await forceQuit();
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(backupPassword);
+  await expect(preview()).toContainText('SYNTHETIC DRAFT FORM');
+  assert.deepEqual(await readdir(draftDirectory), [basename(oldDraft)]);
+  await button('恢复草稿').click();
+  await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC DRAFT TRANSACTION');
+  await submitPasswordChange(backupPassword, nextPassword);
+  await expect(dialog()).toBeHidden();
+  const rotatedVault = await readFile(vaultFile);
+  assert.equal((await readSaved(vaultFile, nextPassword)).exchangeRate, null);
+  assert.ok((await readFile(draftFileFor(rotatedVault))).length > 0);
+  await assert.rejects(readFile(oldDraft), { code: 'ENOENT' });
+  await forceQuit();
+
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  await expect(preview()).toContainText('未应用的汇率输入 0.97');
+  await expect(preview()).toContainText('未提交的活动表单 SYNTHETIC DRAFT FORM');
+  await expect(preview().getByRole('row', { name: '交易记录 1 0 0' })).toBeVisible();
+  await button('返回锁定').click();
+  await unlock(nextPassword);
+  await expect(preview()).toContainText('SYNTHETIC DRAFT FORM');
+  await button('恢复草稿').click();
+  await expect(rateField()).toHaveValue('0.97');
+  await expect(page.locator('.campaign-form').getByLabel('活动名称')).toHaveValue('SYNTHETIC DRAFT FORM');
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
+  await waitForDraft();
+  await forceQuit();
+
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  await expect(preview()).toBeVisible();
+  await button('丢弃草稿').click();
+  await expect(page.getByRole('status')).toContainText('已丢弃恢复草稿');
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
+  await assert.rejects(readFile(draftFileFor(rotatedVault)), { code: 'ENOENT' });
+  await button('锁定保险库').click();
+  await unlock(nextPassword);
+  await expect(rateField()).toHaveValue('');
+  await expect(preview()).toHaveCount(0);
+
+  await applyRate('0.98');
+  await waitForDraft();
+  await forceQuit();
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  await expect(preview()).toContainText('参考汇率 未设置 → 0.98');
+  await button('恢复草稿').click();
+  await submitSave(nextPassword);
+  await expect(dialog()).toBeHidden();
+  const finalVault = await readFile(vaultFile);
+  assert.equal((await readSaved(vaultFile, nextPassword)).exchangeRate.rate, 0.98);
+  assert.deepEqual(await readdir(draftDirectory), []);
+  await forceQuit();
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  await expect(rateField()).toHaveValue('0.98');
+  await expect(preview()).toHaveCount(0);
+  assert.deepEqual(await readFile(vaultFile), finalVault);
+
+  await app.close();
+  app = null;
+  const damagedDraft = Buffer.from('synthetic damaged recovery draft');
+  await writeFile(draftFileFor(finalVault), damagedDraft);
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  await expect(preview()).toContainText('无法读取恢复草稿');
+  await button('保留文件并继续').click();
+  await expect(rateField()).toHaveValue('0.98');
+  assert.deepEqual(await readFile(draftFileFor(finalVault)), damagedDraft);
+  assert.deepEqual(await readFile(vaultFile), finalVault);
+  console.log('PASS: encrypted workspace and form drafts, password rotation, preview, restore, and discard.');
+  completed = true;
 } finally {
-  if (app) await app.close();
+  if (app) {
+    if (completed) await app.close();
+    else await forceQuit();
+  }
   await rm(profile, { recursive: true, force: true });
 }

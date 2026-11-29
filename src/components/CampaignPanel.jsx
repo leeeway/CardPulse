@@ -33,13 +33,14 @@ export default function CampaignPanel({
   t,
   onSave,
   onDelete,
+  draft,
+  onDraftChange: setDraft,
   onEditingChange,
   onImportRules,
   onExportRules,
   onExportReport,
   allCampaignNames,
 }) {
-  const [draft, setDraft] = useState(null);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('all');
   const listedCampaigns = useMemo(

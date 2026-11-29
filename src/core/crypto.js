@@ -77,19 +77,28 @@ async function deriveKey(password, salt) {
  * @returns {Promise<string>} 格式: saltHex:ivHex:ciphertextHex
  */
 export async function encryptData(data, password) {
+  const encrypt = await createEncryptionSession(password);
+  return encrypt(data);
+}
+
+export async function createEncryptionSession(password) {
   if (!password) throw new Error('加密必须提供密码');
-  const plaintext = encodeVaultData(data);
   const salt = crypto.getRandomValues(new Uint8Array(saltBytes));
-  const iv = crypto.getRandomValues(new Uint8Array(ivBytes));
   const key = await deriveKey(password, salt);
+  return encryptionWithKey(key, bufferToHex(salt));
+}
 
-  const encrypted = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv, tagLength: tagBytes * 8 },
-    key,
-    plaintext
-  );
-
-  return `${bufferToHex(salt)}:${bufferToHex(iv)}:${bufferToHex(encrypted)}`;
+function encryptionWithKey(key, saltHex) {
+  // Keep only a non-extractable key in the session. Each snapshot uses a new IV.
+  return async (data) => {
+    const iv = crypto.getRandomValues(new Uint8Array(ivBytes));
+    const encrypted = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, tagLength: tagBytes * 8 },
+      key,
+      encodeVaultData(data),
+    );
+    return `${saltHex}:${bufferToHex(iv)}:${bufferToHex(encrypted)}`;
+  };
 }
 
 /**

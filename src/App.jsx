@@ -78,12 +78,14 @@ import DuplicateTransactions from './components/DuplicateTransactions.jsx';
 import useHongKongDate from './hooks/useHongKongDate.js';
 import useBackupReminder from './hooks/useBackupReminder.js';
 import useIdleLock from './hooks/useIdleLock.js';
+import useRecoveryCheckpoint from './hooks/useRecoveryCheckpoint.js';
 import BankWorkspace from './components/BankWorkspace.jsx';
 import DataSettings from './components/DataSettings.jsx';
 import VaultSettings from './components/VaultSettings.jsx';
 import BackupReminder from './components/BackupReminder.jsx';
 import IdleLockSettings from './components/IdleLockSettings.jsx';
 import ChangePasswordDialog from './components/ChangePasswordDialog.jsx';
+import RecoveryDraftDialog from './components/RecoveryDraftDialog.jsx';
 import PdfPasswordDialog from './components/PdfPasswordDialog.jsx';
 import ImportPreviewDialog from './components/ImportPreviewDialog.jsx';
 import { findImportDuplicates } from './core/duplicate-transactions.js';
@@ -126,6 +128,10 @@ export default function App() {
       clearVault,
       hasEncryptedVault,
       changePassword,
+      loadRecoveryDraft,
+      checkpointDraft,
+      discardRecoveryDraft,
+      closeDraftSession,
     },
   ] = useState(createVaultClient);
   const [preferences, setPreferences] = useState(() => readPreferences());
@@ -159,8 +165,10 @@ export default function App() {
   const [importBank, setImportBank] = useState('hsbc');
   const [importCard, setImportCard] = useState('hsbc_pulse');
   const [dirty, setDirty] = useState(false);
+  const [sanitizedWorkspace, setSanitizedWorkspace] = useState(null);
   const [campaignEditing, setCampaignEditing] = useState(false);
-  const [rateEditing, setRateEditing] = useState(false);
+  const [campaignDraft, setCampaignDraft] = useState(null);
+  const [rateDraft, setRateDraft] = useState(null);
   const [notice, setNotice] = useState([]);
   const [isDemo, setIsDemo] = useState(false);
   const visibleCampaigns = useMemo(
@@ -189,6 +197,9 @@ export default function App() {
   const [showChangePassword, setShowChangePassword] = useState(false);
   const [vaultReady, setVaultReady] = useState(false);
   const [vaultBusy, setVaultBusy] = useState(false);
+  const [recovery, setRecovery] = useState(null);
+  const [recoveryError, setRecoveryError] = useState('');
+  const [draftSuppressed, setDraftSuppressed] = useState(false);
   const [passwordMode, setPasswordMode] = useState('unlock');
   const [masterPassword, setMasterPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
@@ -203,20 +214,44 @@ export default function App() {
   const topTransactionPagerRef = useRef(null);
   const backupInputRef = useRef(null);
   const pdfPasswordResolver = useRef(null);
+  const supportsRecovery = Boolean(globalThis.cardpulseDesktop?.readDraft);
   const unavailable =
     loadingFile ||
     Boolean(importPreview) ||
     vaultBusy ||
+    Boolean(recovery) ||
     rateBusy ||
     vaultLocked ||
     !vaultReady;
-  const hasUnsavedChanges = dirty || campaignEditing || rateEditing;
+  const hasUnsavedChanges =
+    dirty || campaignEditing || Boolean(campaignDraft) || rateDraft !== null;
+  const draftForms = useMemo(
+    () =>
+      campaignDraft || rateDraft !== null
+        ? { workspace: null, campaignDraft, rateDraft }
+        : null,
+    [campaignDraft, rateDraft],
+  );
+  const draftSnapshot = useMemo(
+    () => dirty && workspace !== sanitizedWorkspace
+      ? { workspace, campaignDraft, rateDraft }
+      : draftForms,
+    [dirty, workspace, sanitizedWorkspace, campaignDraft, rateDraft, draftForms],
+  );
+  const recoveryEnabled =
+    supportsRecovery && hasVault && !vaultLocked && !recovery && !draftSuppressed;
+  const draftCheckpoint = useRecoveryCheckpoint(
+    recoveryEnabled && !vaultBusy,
+    draftSnapshot,
+    checkpointDraft,
+  );
   const protectWorkspaceOnExit = hasUnsavedChanges || vaultBusy;
   const idleLockActive = hasVault && vaultReady && !vaultLocked && !isDemo;
   const idleLockBlocked =
     hasUnsavedChanges ||
     showPasswordModal ||
     showChangePassword ||
+    Boolean(recovery) ||
     Boolean(reviewId) ||
     batchReviewOpen ||
     Boolean(pdfPasswordRequest) ||
@@ -365,6 +400,7 @@ export default function App() {
     }
   };
   const clearMemory = () => {
+    closeDraftSession();
     supplementTargetRef.current = null;
     backupReminder.dismissPending();
     setWorkspaceSession((value) => value + 1);
@@ -376,14 +412,19 @@ export default function App() {
     setFilters(emptyFilters());
     setActiveBank('all');
     setDirty(false);
+    setSanitizedWorkspace(null);
     setMasterPassword('');
     setPasswordError('');
     setShowPasswordModal(false);
     setShowChangePassword(false);
     setPendingBackup(null);
+    setRecovery(null);
+    setRecoveryError('');
+    setDraftSuppressed(false);
     setImportPreview(null);
     setCampaignEditing(false);
-    setRateEditing(false);
+    setCampaignDraft(null);
+    setRateDraft(null);
     setIsDragging(false);
     setIsDemo(false);
   };
@@ -410,16 +451,61 @@ export default function App() {
       setVaultBusy(false);
     }
   };
-  const handleLock = () => {
-    if (busyRef.current) return;
+  const handleLock = async () => {
+    if (busyRef.current || recovery) return;
     if (
       hasUnsavedChanges &&
       !confirm(t('存在尚未保存的修改，锁定将丢弃这些修改。确认锁定？'))
     )
       return;
-    clearMemory();
-    setVaultLocked(true);
-    setNotice([{ text: '保险库已锁定' }]);
+    busyRef.current = true;
+    setVaultBusy(true);
+    try {
+      if (recoveryEnabled) await discardRecoveryDraft();
+      clearMemory();
+      setVaultLocked(true);
+      setNotice([{ text: '保险库已锁定' }]);
+    } catch (error) {
+      setNotice([{ text: error.message }]);
+    } finally {
+      busyRef.current = false;
+      setVaultBusy(false);
+    }
+  };
+  const resolveRecovery = async (action) => {
+    if (busyRef.current || !recovery) return;
+    busyRef.current = true;
+    setVaultBusy(true);
+    setRecoveryError('');
+    try {
+      if (action === 'discard') {
+        await discardRecoveryDraft();
+        setNotice([{ text: '已丢弃恢复草稿。' }]);
+      } else if (action === 'apply') {
+        const { workspace: recoveredWorkspace, campaignDraft, rateDraft } =
+          recovery.snapshot;
+        if (recoveredWorkspace) {
+          setWorkspace(recoveredWorkspace);
+          setDirty(true);
+        }
+        setCampaignDraft(campaignDraft);
+        setRateDraft(rateDraft);
+        setNotice([{ text: '草稿已恢复到工作区，请核对后手动保存。' }]);
+      } else if (action === 'skip') {
+        closeDraftSession();
+        setDraftSuppressed(true);
+        setNotice([{ text: '已保留无法读取的草稿，请手动保存当前修改。' }]);
+      } else {
+        clearMemory();
+        setVaultLocked(true);
+      }
+      setRecovery(null);
+    } catch (error) {
+      setRecoveryError(error.message);
+    } finally {
+      busyRef.current = false;
+      setVaultBusy(false);
+    }
   };
   useIdleLock({
     minutes: preferences.idleLockMinutes,
@@ -647,7 +733,16 @@ export default function App() {
         const saved = await loadFromVault(masterPassword, { refresh: true });
         const { workspace: data, discardedRate } =
           normalizeStoredWorkspace(saved);
+        if (supportsRecovery) {
+          try {
+            const snapshot = await loadRecoveryDraft(masterPassword);
+            if (snapshot) setRecovery({ snapshot });
+          } catch {
+            setRecovery({ snapshot: null });
+          }
+        }
         setWorkspace(data);
+        setSanitizedWorkspace(discardedRate ? data : null);
         setIsDemo(false);
         setVaultLocked(false);
         setDirty(discardedRate);
@@ -668,7 +763,9 @@ export default function App() {
         const unsavedWarning = hasUnsavedChanges
           ? '\n\n' +
             t('工作区有未保存的修改或草稿。继续恢复会丢弃这些内容；如需保留，请取消并先保存。')
-          : '';
+          : supportsRecovery && vaultLocked
+            ? '\n\n' + t('如需保留原账本的恢复草稿，请取消并先解锁查看。')
+            : '';
         if (!confirm(t(restoreMessage) + unsavedWarning)) return;
         if (!(await restoreToVault(data, masterPassword))) {
           setPasswordError('已取消保存原库副本，本地保险库未替换。');
@@ -680,7 +777,12 @@ export default function App() {
         setLastBatchReview(null);
         supplementTargetRef.current = null;
         setImportPreview(null);
+        setRecovery(null);
+        setDraftSuppressed(false);
+        setCampaignDraft(null);
+        setRateDraft(null);
         setWorkspace(data);
+        setSanitizedWorkspace(null);
         setHasVault(true);
         setVaultLocked(false);
         setDirty(false);
@@ -724,11 +826,13 @@ export default function App() {
       } else {
         if (hasVault && !(await loadFromVault(masterPassword)))
           throw new Error('本地库不存在，请刷新后重试');
-        await saveToVault(normalizeWorkspace(workspace), masterPassword);
+        await saveToVault(normalizeWorkspace(workspace), masterPassword, draftForms);
+        setDraftSuppressed(false);
         setHasVault(true);
         setVaultLocked(false);
         setDirty(false);
         setNotice([{ text: '已加密保存到本地保险库' }]);
+        setSanitizedWorkspace(null);
       }
       setMasterPassword('');
       setShowPasswordModal(false);
@@ -747,7 +851,8 @@ export default function App() {
     busyRef.current = true;
     setVaultBusy(true);
     try {
-      await changePassword(currentPassword, newPassword);
+      await changePassword(currentPassword, newPassword, draftSnapshot);
+      setDraftSuppressed(false);
       backupReminder.invalidate('passwordChanged');
       setNotice([
         {
@@ -1011,7 +1116,8 @@ export default function App() {
         rateBusy={rateBusy}
         onApplyRate={applyRate}
         onFetchRate={refreshRate}
-        onDraftChange={setRateEditing}
+        draft={rateDraft}
+        onDraftChange={setRateDraft}
         t={t}
       />
       <VaultSettings
@@ -1059,6 +1165,8 @@ export default function App() {
       today={today}
       campaigns={visibleCampaigns}
       transactions={isDemo ? [] : transactions}
+      draft={campaignDraft}
+      onDraftChange={setCampaignDraft}
       onEditingChange={setCampaignEditing}
       allCampaignNames={campaigns.map((campaign) => campaign.name)}
       onImportRules={importCampaignRules}
@@ -1433,6 +1541,25 @@ export default function App() {
               {t(item.text, item.values)}
             </p>
           ))}
+          {recoveryEnabled &&
+            (draftSnapshot || draftCheckpoint.status === 'failed') && (
+            <p>
+              {t(
+                !draftSnapshot
+                  ? '无法清除旧草稿，请重试。'
+                  : draftCheckpoint.status === 'saved'
+                  ? '恢复草稿已在本机加密保存。'
+                  : draftCheckpoint.status === 'failed'
+                    ? '恢复草稿未能保存，最新修改只在当前窗口中。'
+                    : '正在加密保存恢复草稿…',
+              )}
+              {draftCheckpoint.status === 'failed' && (
+                <> <button className="btn btn-ghost" type="button" onClick={draftCheckpoint.retry}>
+                  {t('重试保存草稿')}
+                </button></>
+              )}
+            </p>
+          )}
         </div>
       </div>
       {!isMac && settingsPanels}
@@ -2002,6 +2129,17 @@ export default function App() {
           GitHub <ArrowUpRight size={13} />
         </a>
       </footer>
+      {recovery && (
+        <RecoveryDraftDialog
+          workspace={workspace}
+          snapshot={recovery.snapshot}
+          error={recoveryError}
+          busy={vaultBusy}
+          onAction={resolveRecovery}
+          locale={preferences.locale}
+          t={t}
+        />
+      )}
       {showChangePassword && (
         <ChangePasswordDialog
           busy={vaultBusy}

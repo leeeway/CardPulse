@@ -986,6 +986,25 @@ footer a {
   width: calc(100% - 32px);
   color: var(--text-main);
 }
+.modal-content.recovery-draft {
+  max-width: 540px;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.recovery-draft-table {
+  margin: 12px 0;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-draft-table th:first-child {
+  text-align: left;
+}
+.recovery-draft-table td,
+.recovery-draft-table th {
+  padding: 6px;
+  text-align: right;
+}
 .modal-content.batch-review {
   max-width: 640px;
   max-height: calc(100dvh - 32px);

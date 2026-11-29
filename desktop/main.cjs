@@ -11,6 +11,7 @@ const {
   clipboard,
 } = require('electron');
 const fs = require('node:fs/promises');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const {
@@ -55,21 +56,66 @@ protocol.registerSchemesAsPrivileged([
 let window;
 const dist = path.join(__dirname, '..', 'dist');
 const vaultPath = () => path.join(app.getPath('userData'), 'vault.cardpulse');
+const draftDirectory = () => path.join(app.getPath('userData'), 'vault-drafts');
+const vaultRevision = (payload) => createHash('sha256').update(payload).digest('hex');
+const draftPath = (revision) => path.join(draftDirectory(), `${revision}.cardpulse`);
 let vaultOperation = Promise.resolve();
 let pendingVaultOperations = 0;
 
-function mutateVault(expected, operation) {
+function queueVaultOperation(operation) {
   pendingVaultOperations += 1;
-  const result = vaultOperation.then(async () => {
+  const result = vaultOperation.then(operation);
+  vaultOperation = result.catch(() => {});
+  return result.finally(() => {
+    pendingVaultOperations -= 1;
+  });
+}
+
+function mutateVault(expected, operation) {
+  return queueVaultOperation(async () => {
     const file = vaultPath();
     const current = await readLocalVault(file);
     if (current !== expected) return false;
     return operation(file, current);
   });
-  vaultOperation = result.catch(() => {});
-  return result.finally(() => {
-    pendingVaultOperations -= 1;
+}
+
+function accessDraft(revision, operation) {
+  return queueVaultOperation(async () => {
+    const current = await readLocalVault(vaultPath());
+    if (!current || vaultRevision(current) !== revision) return false;
+    return operation(draftPath(revision));
   });
+}
+
+async function commitVault(file, current, payload, draft) {
+  // Stage any surviving draft under the next revision before publishing the
+  // vault. An interruption selects either the old pair or the new pair.
+  const nextDraft = draft ? draftPath(vaultRevision(validatePayload(payload))) : null;
+  try {
+    if (nextDraft) await writeVault(nextDraft, draft);
+    await writeVault(file, payload);
+  } catch (error) {
+    if (nextDraft) await fs.rm(nextDraft, { force: true }).catch(() => {});
+    throw error;
+  }
+  if (current && current !== payload)
+    await fs.rm(draftPath(vaultRevision(current)), { force: true }).catch(() => {});
+}
+
+async function cleanAbandonedDrafts() {
+  const entries = await fs.readdir(draftDirectory()).catch(() => []);
+  if (!entries.length) return;
+  const active = await readLocalVault(vaultPath()).catch(() => false);
+  const keep = active ? `${vaultRevision(active)}.cardpulse` : null;
+  for (const name of entries) {
+    if (
+      /^[0-9a-f]{64}\.cardpulse(?:\.[0-9a-f-]{36}\.tmp)?$/.test(name) &&
+      name !== keep &&
+      (active !== false || name.endsWith('.tmp'))
+    )
+      await fs.rm(path.join(draftDirectory(), name), { force: true }).catch(() => {});
+  }
 }
 
 async function backupDestination(selection) {
@@ -86,6 +132,7 @@ async function backupDestination(selection) {
     });
   const [destination, active] = await Promise.all([stat(file), stat(activeFile)]);
   if (
+    directory === path.join(localDirectory, 'vault-drafts') ||
     (directory === localDirectory &&
       name.toLowerCase() === path.basename(vault).toLowerCase()) ||
     (active && destination?.dev === active.dev && destination?.ino === active.ino) ||
@@ -135,11 +182,11 @@ function registerStorage() {
     return true;
   });
   registerHandler('vault:read', () => readLocalVault(vaultPath()));
-  registerHandler('vault:write', (payload, expected) =>
+  registerHandler('vault:write', (payload, expected, draft) =>
     mutateVault(expected, async (file, current) => {
       if (current === false)
         throw new Error('本地库文件格式无效，请恢复加密备份。');
-      await writeVault(file, payload);
+      await commitVault(file, current, payload, draft);
       return true;
     }),
   );
@@ -147,6 +194,7 @@ function registerStorage() {
     mutateVault(expected, async (file, current) => {
       if (current === false)
         throw new Error('本地库文件格式无效，请恢复加密备份。');
+      if (current) await fs.rm(draftPath(vaultRevision(current)), { force: true });
       await fs.rm(file, { force: true });
       return true;
     }),
@@ -170,7 +218,20 @@ function registerStorage() {
         );
         if ((await readLocalVault(file)) !== current) return false;
       }
+      await commitVault(file, current, payload);
+      return true;
+    }),
+  );
+  registerHandler('draft:read', (revision) => accessDraft(revision, readVault));
+  registerHandler('draft:write', (revision, payload) =>
+    accessDraft(revision, async (file) => {
       await writeVault(file, payload);
+      return true;
+    }),
+  );
+  registerHandler('draft:discard', (revision) =>
+    accessDraft(revision, async (file) => {
+      await fs.rm(file, { force: true });
       return true;
     }),
   );
@@ -254,12 +315,12 @@ function createWindow() {
   window.webContents.on('will-prevent-unload', (event) => {
     const choice = dialog.showMessageBoxSync(window, {
       type: 'question',
-      buttons: ['Keep editing / 继续编辑', 'Discard changes / 放弃修改'],
+      buttons: ['Keep editing / 继续编辑', 'Close / 关闭'],
       defaultId: 0,
       cancelId: 0,
       message: 'Unsaved changes / 存在未保存修改',
       detail:
-        'Apply any open drafts and save to the encrypted vault before closing. / 请先提交活动或应用汇率草稿，再保存到加密库。',
+        'Only drafts already stored locally can be recovered after closing. / 退出后只能找回已加密留存的恢复草稿。',
     });
     if (choice === 1) event.preventDefault();
   });
@@ -285,6 +346,7 @@ else {
     .whenReady()
     .then(async () => {
       await removeAbandonedVaultWrites(vaultPath());
+      await cleanAbandonedDrafts();
       session.defaultSession.setPermissionRequestHandler(
         (contents, permission, callback) => callback(false),
       );
