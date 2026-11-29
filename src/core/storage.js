@@ -191,10 +191,11 @@ export function createVaultClient() {
     },
     async checkpointDraft(draft, signal) {
       const session = draftSession;
-      if (signal.aborted) return;
+      if (signal?.aborted) return;
       if (!session) throw new Error('无法读取恢复草稿。');
       const payload = draft && await session.encrypt(draft);
-      if (session !== draftSession || signal.aborted) return;
+      if (signal?.aborted) return;
+      if (session !== draftSession) throw conflictError();
       const desktop = globalThis.cardpulseDesktop;
       const result = payload
         ? await desktop.writeDraft(session.revision, payload)

@@ -112,7 +112,15 @@ function TransactionDetails({ before, after, savedStatements, draftStatements, l
   );
 }
 
-export default function RecoveryTransactionChanges({ changes, ...details }) {
+export default function RecoveryTransactionChanges({
+  changes,
+  selectedIds,
+  allSelected,
+  onToggle,
+  onToggleAll,
+  busy,
+  ...details
+}) {
   const { t } = details;
   const [group, setGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
@@ -127,6 +135,9 @@ export default function RecoveryTransactionChanges({ changes, ...details }) {
   return (
     <section className="recovery-transactions" aria-labelledby="recovery-transactions-title">
       <h3 id="recovery-transactions-title">{t('逐笔交易变更')}</h3>
+      <p className="muted small">
+        {t('确认后，草稿只保留勾选的交易变更。未勾选的交易沿用正式账本中的状态。')}
+      </p>
       <div className="recovery-transaction-controls">
         {GROUPS.map(([key, label]) => (
           <button
@@ -143,6 +154,10 @@ export default function RecoveryTransactionChanges({ changes, ...details }) {
             {t(label, { count: changes[key].length })}
           </button>
         ))}
+        <button type="button" className="btn btn-secondary" disabled={busy}
+          onClick={onToggleAll}>
+          {t(allSelected ? '清空交易选择' : '选中全部交易')}
+        </button>
       </div>
       {pageCount > 1 && (
         <nav className="recovery-transaction-controls" aria-label={t('草稿交易分页')}>
@@ -179,17 +194,26 @@ export default function RecoveryTransactionChanges({ changes, ...details }) {
           const expanded = expandedId === tx.id;
           return (
             <li key={tx.id}>
-              <button
-                type="button"
-                className="recovery-transaction-toggle"
-                aria-expanded={expanded}
-                onClick={() => setExpandedId(expanded ? null : tx.id)}
-              >
-                <strong>{tx.description}</strong>
-                <span className="muted small">
-                  {tx.day} · {tx.direction === 'credit' ? '−' : '+'}{tx.amount} {tx.currency}
-                </span>
-              </button>
+              <div className="recovery-transaction-row">
+                <input
+                  type="checkbox"
+                  aria-label={t('恢复交易 {description}', { description: tx.description })}
+                  checked={selectedIds.has(tx.id)}
+                  disabled={busy}
+                  onChange={() => onToggle(tx.id)}
+                />
+                <button
+                  type="button"
+                  className="recovery-transaction-toggle"
+                  aria-expanded={expanded}
+                  onClick={() => setExpandedId(expanded ? null : tx.id)}
+                >
+                  <strong>{tx.description}</strong>
+                  <span className="muted small">
+                    {tx.day} · {tx.direction === 'credit' ? '−' : '+'}{tx.amount} {tx.currency}
+                  </span>
+                </button>
+              </div>
               {expanded && <TransactionDetails before={before} after={after} {...details} />}
             </li>
           );

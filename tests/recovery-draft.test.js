@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import {
+  applyDraftTransactionSelection,
   changedTransactionFields,
   compareDraftTransactions,
   createDraftSession,
   decryptRecoveryDraft,
 } from '../src/core/recovery-draft.js';
+import { mergeStatement, stageStatementSupplement } from '../src/core/imports.js';
 import { emptyWorkspace } from '../src/core/workspace.js';
 
 it('草稿加密保留表单输入，使用不同 IV，并拒绝错误密码和旧账本版本', async () => {
@@ -86,4 +88,92 @@ it('逐项比较交易字段，包括缺省值及来源或核对记录的变化'
   assert.deepEqual(changedTransactionFields(before, after), [
     'notes', 'channel', 'sources', 'reviewHistory', 'transactionDay',
   ]);
+});
+
+const transaction = (id, statementId) => ({
+  id,
+  ...(statementId ? { statementId } : {}),
+  day: '2026-11-20',
+  description: id,
+  amount: '12.34',
+  direction: 'debit',
+  currency: 'HKD',
+  bankId: 'hsbc',
+  ruleId: 'hsbc_pulse',
+  category: 'spend',
+});
+
+it('只恢复选中的交易增删改，并保留未选交易、原顺序和选中结单的对账结果', () => {
+  const kept = transaction('to-review');
+  const unchangedReview = transaction('keep-original-review');
+  const deleted = transaction('legacy:0');
+  const retained = transaction('legacy:1');
+  const add = transaction('new:0', 'new');
+  const skipped = transaction('new:1', 'new');
+  const reconciliation = [{ currency: 'HKD', status: 'matched', difference: '0.00' }];
+  const oldStatement = { id: 'legacy', fileName: 'original.csv', transactionCount: 2 };
+  const newStatement = {
+    id: 'new', fileName: 'new.csv', transactionCount: 2, skippedTransactionCount: 1, reconciliation,
+  };
+  const whollyOmitted = { id: 'omitted', fileName: 'omitted.csv', transactionCount: 1 };
+  const updated = { ...kept, category: 'fee' };
+  const saved = {
+    ...emptyWorkspace(), transactions: [kept, deleted, unchangedReview, retained],
+    statements: [oldStatement],
+  };
+  const draft = {
+    ...emptyWorkspace(),
+    transactions: [
+      { ...unchangedReview, category: 'fee' }, updated, add, skipped,
+      transaction('omitted:0', 'omitted'),
+    ],
+    statements: [newStatement, whollyOmitted],
+  };
+  const result = applyDraftTransactionSelection(saved, draft, new Set([kept.id, deleted.id, add.id]));
+  assert.deepEqual(result.transactions, [updated, unchangedReview, retained, add]);
+  assert.equal(result.transactions[1], unchangedReview);
+  assert.equal(result.transactions[2], retained);
+  assert.deepEqual(result.statements, [
+    { ...oldStatement, transactionCount: 1, skippedTransactionCount: 1 },
+    { ...newStatement, transactionCount: 1, skippedTransactionCount: 2 },
+  ]);
+  assert.equal(result.statements[1].reconciliation, reconciliation);
+  assert.equal(applyDraftTransactionSelection(saved, draft, new Set()), saved);
+  assert.deepEqual(
+    applyDraftTransactionSelection(saved, draft, new Set([deleted.id, retained.id])).statements,
+    [],
+  );
+});
+
+it('部分恢复原结单的补录后，仍能用原文件继续补录剩余交易', () => {
+  const fingerprint = 'csv:hsbc:hsbc_pulse:test-file';
+  const parsed = {
+    fileName: 'supplement.csv',
+    bankId: 'hsbc',
+    ruleId: 'hsbc_pulse',
+    transactions: [transaction('row-one'), transaction('row-two'), transaction('row-three')],
+  };
+  const full = mergeStatement(emptyWorkspace(), parsed, fingerprint);
+  const saved = {
+    ...emptyWorkspace(), transactions: full.transactions.slice(0, 1),
+    statements: [{ ...full.statements[0], transactionCount: 1, skippedTransactionCount: 2 }],
+  };
+  const draft = stageStatementSupplement(saved, parsed, fingerprint);
+  const result = applyDraftTransactionSelection(saved, draft, new Set([full.transactions[2].id]));
+  assert.deepEqual(result.transactions, [full.transactions[0], full.transactions[2]]);
+  assert.deepEqual(result.statements, [
+    { ...full.statements[0], transactionCount: 2, skippedTransactionCount: 1 },
+  ]);
+  assert.equal(stageStatementSupplement(result, parsed, fingerprint).transactions.length, 3);
+});
+
+it('零笔交易选择仍能恢复独立的汇率设置', () => {
+  const original = transaction('original');
+  const saved = { ...emptyWorkspace(), transactions: [original] };
+  const exchangeRate = { rate: 0.92, date: '2026-11-20', source: 'manual' };
+  const draft = { ...emptyWorkspace(), exchangeRate };
+  const result = applyDraftTransactionSelection(saved, draft, new Set());
+  assert.equal(result.transactions, saved.transactions);
+  assert.equal(result.statements, saved.statements);
+  assert.equal(result.exchangeRate, exchangeRate);
 });

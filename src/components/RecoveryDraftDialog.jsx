@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { compareDraftTransactions } from '../core/recovery-draft.js';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { compareDraftTransactions, hasDraftSettingsChanges } from '../core/recovery-draft.js';
 import RecoveryTransactionChanges from './RecoveryTransactionChanges.jsx';
 
 function countChanges(before, after) {
@@ -25,6 +25,7 @@ export default function RecoveryDraftDialog({
   t,
 }) {
   const ref = useRef(null);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
   useEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
@@ -35,9 +36,31 @@ export default function RecoveryDraftDialog({
     () => recovered && compareDraftTransactions(workspace.transactions, recovered.transactions),
     [workspace, recovered],
   );
-  const hasTransactionChanges = transactions && Object.values(transactions).some(
-    (group) => group.length > 0,
+  const transactionCount = transactions
+    ? transactions.added.length + transactions.changed.length + transactions.removed.length
+    : 0;
+  const hasSettingsChanges = snapshot && (
+    snapshot.campaignDraft || snapshot.rateDraft !== null ||
+    (recovered && hasDraftSettingsChanges(workspace, recovered))
   );
+  const toggleTransaction = (id) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const toggleAll = () => {
+    setSelectedIds((previous) => previous.size === transactionCount
+      ? new Set()
+      : new Set([
+        ...transactions.added.map(({ id }) => id),
+        ...transactions.changed.map(({ after }) => after.id),
+        ...transactions.removed.map(({ id }) => id),
+      ]),
+    );
+  };
   const preview = useMemo(() => {
     if (!recovered) return [];
     return [
@@ -52,7 +75,7 @@ export default function RecoveryDraftDialog({
   }, [workspace, recovered, transactions]);
   const rate = (value) => value ? String(value.rate) : t('未设置');
   const newRate = snapshot?.workspace?.exchangeRate;
-  const rateChanged = snapshot?.workspace &&
+  const rateChanged = recovered &&
     JSON.stringify(workspace.exchangeRate) !== JSON.stringify(newRate);
   return (
     <dialog
@@ -115,18 +138,33 @@ export default function RecoveryDraftDialog({
             )}
           </>
         )}
-        {hasTransactionChanges && (
+        {transactionCount > 0 && (
           <RecoveryTransactionChanges
             changes={transactions}
             savedStatements={workspace.statements}
             draftStatements={recovered.statements}
+            selectedIds={selectedIds}
+            allSelected={selectedIds.size === transactionCount}
+            onToggle={toggleTransaction}
+            onToggleAll={toggleAll}
+            busy={busy}
             locale={locale}
             t={t}
           />
         )}
+        {transactionCount > 0 && hasSettingsChanges && (
+          <p className="muted small">
+            {t('活动、参考汇率和表单草稿也会随本次恢复带回工作区。')}
+          </p>
+        )}
         {error && <p className="error" role="alert">{t(error)}</p>}
       </div>
       <div className="form-actions">
+        {transactionCount > 0 && (
+          <p className="recovery-draft-count" role="status">
+            {t('待恢复 {count} 笔交易', { count: selectedIds.size })}
+          </p>
+        )}
         <button type="button" className="btn btn-ghost" disabled={busy}
           onClick={() => onAction('lock')}>
           {t('返回锁定')}
@@ -135,8 +173,9 @@ export default function RecoveryDraftDialog({
           onClick={() => onAction('discard')}>
           {t('丢弃草稿')}
         </button>
-        <button type="button" className="btn btn-primary" disabled={busy}
-          onClick={() => onAction(snapshot ? 'apply' : 'skip')}>
+        <button type="button" className="btn btn-primary"
+          disabled={busy || (transactionCount > 0 && !hasSettingsChanges && selectedIds.size === 0)}
+          onClick={() => onAction(snapshot ? 'apply' : 'skip', selectedIds)}>
           {t(snapshot ? '恢复草稿' : '保留文件并继续')}
         </button>
       </div>

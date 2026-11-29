@@ -9,6 +9,7 @@ import { encryptData } from '../src/core/crypto.js';
 import { decryptWorkspace, parseBackup, serializeBackup } from '../src/core/backup.js';
 import { getHongKongDate } from '../src/core/rewards.js';
 import { emptyWorkspace } from '../src/core/workspace.js';
+import { decryptRecoveryDraft } from '../src/core/recovery-draft.js';
 import { confirmStatementImport } from '../tests/browser/import-preview.js';
 
 const profile = await realpath(await mkdtemp(join(tmpdir(), 'cardpulse-vault-recovery-')));
@@ -63,9 +64,9 @@ const submitPasswordChange = async (current, next) => {
   await page.getByLabel('确认新密码', { exact: true }).fill(next);
   await button('确认修改密码').click();
 };
-const reviewSavedTransaction = async () => {
+const reviewSavedTransaction = async (description = 'SYNTHETIC BACKUP TRANSACTION') => {
   await page.locator('.transactions-section tbody tr')
-    .filter({ hasText: 'SYNTHETIC BACKUP TRANSACTION' })
+    .filter({ hasText: description })
     .getByRole('button', { name: '核对交易' })
     .click();
   await dialog().getByLabel('分类').selectOption('fee');
@@ -182,6 +183,14 @@ try {
       category: 'spend',
       channel: { key: 'standard', uncertain: true, pulse: false },
     }, {
+      id: 'keep-original-review',
+      day: date,
+      description: 'SYNTHETIC KEEP ORIGINAL CLASSIFICATION',
+      amount: '30.00',
+      currency: 'HKD',
+      direction: 'debit',
+      category: 'spend',
+    }, {
       id: 'removed-transaction',
       statementId: 'deleted-statement',
       day: date,
@@ -190,11 +199,20 @@ try {
       currency: 'HKD',
       direction: 'debit',
       sources: [{ fileName: 'removed-synthetic.csv', row: 2 }],
+    }, {
+      id: 'keep-deleted-transaction',
+      statementId: 'deleted-statement',
+      day: date,
+      description: 'SYNTHETIC KEPT TRANSACTION',
+      amount: '16.00',
+      currency: 'HKD',
+      direction: 'debit',
+      sources: [{ fileName: 'removed-synthetic.csv', row: 3 }],
     }],
     statements: [{
       id: 'deleted-statement',
       fileName: 'removed-synthetic.csv',
-      transactionCount: 1,
+      transactionCount: 2,
     }],
     exchangeRate: legacyRate,
   };
@@ -312,6 +330,7 @@ try {
   const oldVault = await readFile(vaultFile);
   const oldDraft = draftFileFor(oldVault);
   await reviewSavedTransaction();
+  await reviewSavedTransaction('SYNTHETIC KEEP ORIGINAL CLASSIFICATION');
   await page.getByText('查看结单与对账', { exact: false }).click();
   await page.evaluate(() => { window.confirm = () => true; });
   await button('删除结单').click();
@@ -357,6 +376,8 @@ try {
   await unlock(backupPassword);
   await expect(preview()).toContainText('SYNTHETIC DRAFT FORM');
   assert.deepEqual(await readdir(draftDirectory), [basename(oldDraft)]);
+  await button('选中全部交易').click();
+  await expect(preview().getByRole('status')).toHaveText('待恢复 30 笔交易');
   await button('恢复草稿').click();
   await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC DRAFT TRANSACTION');
   await submitPasswordChange(backupPassword, nextPassword);
@@ -372,46 +393,101 @@ try {
   await unlock(nextPassword);
   await expect(preview()).toContainText('未应用的汇率输入 0.97');
   await expect(preview()).toContainText('未提交的活动表单 SYNTHETIC DRAFT FORM');
-  await expect(preview().getByRole('row', { name: '交易记录 26 1 1' })).toBeVisible();
+  await expect(preview().getByRole('row', { name: '交易记录 26 2 2' })).toBeVisible();
   const changes = preview().getByRole('region', { name: '逐笔交易变更' });
   const pager = changes.getByRole('navigation', { name: '草稿交易分页' });
+  const choose = (description) => preview().getByRole('checkbox', {
+    name: `恢复交易 ${description}`, exact: true,
+  });
+  const pending = () => preview().getByRole('status');
+  const firstAdded = 'SYNTHETIC DRAFT TRANSACTION 1';
+  const lastAdded = 'SYNTHETIC DRAFT TRANSACTION 26';
+  await expect(pending()).toHaveText('待恢复 0 笔交易');
+  await button('选中全部交易').click();
+  await expect(pending()).toHaveText('待恢复 30 笔交易');
+  await button('清空交易选择').click();
+  await expect(pending()).toHaveText('待恢复 0 笔交易');
   await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  await choose(firstAdded).check();
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
   await expect(changes.getByRole('button', { name: /SYNTHETIC DRAFT TRANSACTION 26 / })).toHaveCount(0);
   await pager.getByRole('button', { name: '下一页' }).click();
   await expect(pager).toContainText('第 26–26 笔，共 26 笔');
+  await choose(lastAdded).check();
+  await expect(pending()).toHaveText('待恢复 2 笔交易');
   await changes.getByRole('button', { name: /SYNTHETIC DRAFT TRANSACTION 26 / }).click();
   await expect(changes.getByRole('row', { name: '金额 23.45' })).toBeVisible();
   await expect(changes.getByRole('row', { name: /文件来源.*recovery-draft.csv.*CSV 第 27 行/ })).toBeVisible();
-  await changes.getByRole('button', { name: '修改交易 1' }).click();
+  await changes.getByRole('button', { name: '修改交易 2' }).click();
+  await choose('SYNTHETIC BACKUP TRANSACTION').check();
+  await expect(pending()).toHaveText('待恢复 3 笔交易');
   await changes.getByRole('button', { name: /SYNTHETIC BACKUP TRANSACTION/ }).click();
   await expect(changes.getByRole('columnheader', { name: '正式账本' })).toBeVisible();
   await expect(changes.getByRole('columnheader', { name: '恢复草稿' })).toBeVisible();
   await expect(changes.getByRole('row', { name: '分类 消费 费用 / 利息' })).toBeVisible();
   await expect(changes.getByRole('row', { name: '支付渠道 待确认渠道 Apple Pay' })).toBeVisible();
   await expect(changes.getByRole('rowheader', { name: '金额' })).toHaveCount(0);
-  await changes.getByRole('button', { name: '删除交易 1' }).click();
+  await changes.getByRole('button', { name: '删除交易 2' }).click();
+  await choose('SYNTHETIC REMOVED TRANSACTION').check();
+  await expect(pending()).toHaveText('待恢复 4 笔交易');
   await changes.getByRole('button', { name: /SYNTHETIC REMOVED TRANSACTION/ }).click();
   await expect(changes.getByRole('row', { name: '金额 15.00' })).toBeVisible();
   await expect(changes.getByRole('columnheader', { name: '恢复草稿' })).toHaveCount(0);
   await changes.getByRole('button', { name: '新增交易 26' }).click();
   await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  await expect(choose(firstAdded)).toBeChecked();
+  await choose(firstAdded).uncheck();
+  await expect(pending()).toHaveText('待恢复 3 笔交易');
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
-  await button('返回锁定').click();
-  await unlock(nextPassword);
-  await expect(preview()).toContainText('SYNTHETIC DRAFT FORM');
+  await pager.getByRole('button', { name: '下一页' }).click();
+  await expect(choose(lastAdded)).toBeChecked();
+  const draftFile = draftFileFor(rotatedVault);
+  const originalDraftBytes = await readFile(draftFile);
+  await app.evaluate((_, file) => {
+    const fs = process.getBuiltinModule('node:fs/promises');
+    const rename = fs.rename;
+    fs.rename = async (from, to) => {
+      if (to !== file) return rename(from, to);
+      fs.rename = rename;
+      throw new Error('synthetic selection checkpoint failure');
+    };
+  }, draftFile);
+  await button('恢复草稿').click();
+  await expect(preview().getByRole('alert')).toContainText('synthetic selection checkpoint failure');
+  await expect(pending()).toHaveText('待恢复 3 笔交易');
+  assert.deepEqual(await readFile(draftFile), originalDraftBytes);
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await button('恢复草稿').click();
   await expect(rateField()).toHaveValue('0.97');
   await expect(page.locator('.campaign-form').getByLabel('活动名称')).toHaveValue('SYNTHETIC DRAFT FORM');
   await expect(page.locator('.transactions-section tbody')).not.toContainText('SYNTHETIC REMOVED TRANSACTION');
-  await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC DRAFT TRANSACTION');
+  await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC KEPT TRANSACTION');
+  await expect(page.locator('.transactions-section tbody')).toContainText(lastAdded);
+  const selectedSnapshot = await decryptRecoveryDraft(
+    parseBackup(await readFile(draftFileFor(rotatedVault), 'utf8')),
+    nextPassword,
+    basename(draftFileFor(rotatedVault), '.cardpulse'),
+  );
+  const filtered = selectedSnapshot.workspace;
+  assert.deepEqual(filtered.transactions.map(({ description }) => description), [
+    'SYNTHETIC BACKUP TRANSACTION',
+    'SYNTHETIC KEEP ORIGINAL CLASSIFICATION',
+    'SYNTHETIC KEPT TRANSACTION',
+    lastAdded,
+  ]);
+  assert.equal(filtered.transactions[0].category, 'fee');
+  assert.equal(filtered.transactions[1].category, 'spend');
+  assert.deepEqual(filtered.statements.map(({ transactionCount, skippedTransactionCount }) => [
+    transactionCount, skippedTransactionCount,
+  ]), [[1, 1], [1, 25]]);
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
-  await waitForDraft();
   await forceQuit();
 
   app = await launch();
   page = await app.firstWindow();
   await unlock(nextPassword);
   await expect(preview()).toBeVisible();
+  await expect(preview().getByRole('row', { name: '交易记录 1 1 1' })).toBeVisible();
   await button('丢弃草稿').click();
   await expect(page.getByRole('status')).toContainText('已丢弃恢复草稿');
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
@@ -422,6 +498,19 @@ try {
   await expect(preview()).toHaveCount(0);
   await expect(page.locator('.transactions-section tbody')).toContainText('SYNTHETIC REMOVED TRANSACTION');
 
+  await reviewSavedTransaction();
+  await waitForDraft();
+  await forceQuit();
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  await expect(pending()).toHaveText('待恢复 0 笔交易');
+  await expect(button('恢复草稿')).toBeDisabled();
+  await choose('SYNTHETIC BACKUP TRANSACTION').check();
+  await expect(button('恢复草稿')).toBeEnabled();
+  await button('丢弃草稿').click();
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
+
   await applyRate('0.98');
   await reviewSavedTransaction();
   await waitForDraft();
@@ -430,6 +519,7 @@ try {
   page = await app.firstWindow();
   await unlock(nextPassword);
   await expect(preview()).toContainText('参考汇率 未设置 → 0.98');
+  await choose('SYNTHETIC BACKUP TRANSACTION').check();
   await button('恢复草稿').click();
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await submitSave(nextPassword);

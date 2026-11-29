@@ -1005,6 +1005,14 @@ footer a {
 .recovery-draft > .form-actions {
   flex-shrink: 0;
   flex-wrap: wrap;
+  align-items: center;
+}
+.recovery-draft-count {
+  margin-inline-end: auto;
+  padding: 4px 0;
+  color: var(--text-main);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .recovery-draft-table {
   margin: 12px 0;
@@ -1043,6 +1051,15 @@ footer a {
 }
 .recovery-transaction-list > li + li {
   border-top: 1px solid var(--border);
+}
+.recovery-transaction-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding-inline-start: 10px;
+}
+.recovery-transaction-row > input {
+  accent-color: var(--accent);
 }
 .recovery-transaction-toggle {
   width: 100%;

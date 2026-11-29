@@ -1,5 +1,6 @@
 import { createEncryptionSession, decryptData } from './crypto.js';
 import { MAX_CAMPAIGN_TIERS } from './campaign-tiers.js';
+import { statementIdForTransaction } from './imports.js';
 import { normalizeWorkspace } from './workspace.js';
 
 export async function createDraftSession(vault, password) {
@@ -109,4 +110,100 @@ export function changedTransactionFields(before, after) {
   return [...new Set([...Object.keys(before), ...Object.keys(after)])].filter(
     (field) => field !== 'id' && !sameValue(before[field], after[field]),
   );
+}
+
+function transactionCounts(transactions, affected) {
+  const counts = new Map();
+  for (const transaction of transactions) {
+    const id = statementIdForTransaction(transaction);
+    if (affected.has(id)) counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  return counts;
+}
+
+function sourceTransactionCount(statement, observed = 0) {
+  return Math.max(
+    observed,
+    (statement?.transactionCount ?? observed) + (statement?.skippedTransactionCount ?? 0),
+  );
+}
+
+function reconcileSelectedStatements(saved, draft, transactions, affected) {
+  if (!affected.size) return saved.statements;
+  const savedCounts = transactionCounts(saved.transactions, affected);
+  const draftCounts = transactionCounts(draft.transactions, affected);
+  const retainedCounts = transactionCounts(transactions, affected);
+  const savedById = new Map(saved.statements.map((row) => [row.id, row]));
+  const draftById = new Map(draft.statements.map((row) => [row.id, row]));
+  const update = (statement) => {
+    const { id } = statement;
+    const retained = retainedCounts.get(id);
+    if (!retained) return [];
+    const original = Math.max(
+      retained,
+      sourceTransactionCount(savedById.get(id), savedCounts.get(id)),
+      sourceTransactionCount(draftById.get(id), draftCounts.get(id)),
+    );
+    // Keep the reconciliation of the original file and allow excluded rows to
+    // be imported later from that same source.
+    const { skippedTransactionCount: ignored, ...summary } = statement;
+    return [{
+      ...summary,
+      transactionCount: retained,
+      ...(original > retained ? { skippedTransactionCount: original - retained } : {}),
+    }];
+  };
+  return [
+    ...saved.statements.flatMap((statement) =>
+      affected.has(statement.id) ? update(statement) : [statement],
+    ),
+    ...draft.statements.flatMap((statement) =>
+      affected.has(statement.id) && !savedById.has(statement.id) ? update(statement) : [],
+    ),
+  ];
+}
+
+export function applyDraftTransactionSelection(saved, draft, selected) {
+  const settingsChanged = hasDraftSettingsChanges(saved, draft);
+  if (!selected.size) {
+    return settingsChanged
+      ? normalizeWorkspace({ ...saved, campaigns: draft.campaigns, exchangeRate: draft.exchangeRate })
+      : saved;
+  }
+  const affected = new Set();
+  const savedIds = new Set(saved.transactions.map(({ id }) => id));
+  const draftById = new Map(draft.transactions.map((row) => [row.id, row]));
+  let changed = false;
+  const transactions = saved.transactions.flatMap((before) => {
+    const after = draftById.get(before.id);
+    if (!selected.has(before.id) || sameValue(before, after)) return [before];
+    changed = true;
+    const previousStatement = statementIdForTransaction(before);
+    const nextStatement = after ? statementIdForTransaction(after) : null;
+    if (previousStatement !== nextStatement) {
+      if (previousStatement !== null) affected.add(previousStatement);
+      if (nextStatement !== null) affected.add(nextStatement);
+    }
+    return after ? [after] : [];
+  });
+  for (const after of draft.transactions) {
+    if (!selected.has(after.id) || savedIds.has(after.id)) continue;
+    changed = true;
+    const statement = statementIdForTransaction(after);
+    if (statement !== null) affected.add(statement);
+    transactions.push(after);
+  }
+  if (!changed && !settingsChanged) return saved;
+  return normalizeWorkspace({
+    ...saved,
+    transactions: changed ? transactions : saved.transactions,
+    statements: reconcileSelectedStatements(saved, draft, transactions, affected),
+    campaigns: draft.campaigns,
+    exchangeRate: draft.exchangeRate,
+  });
+}
+
+export function hasDraftSettingsChanges(saved, draft) {
+  return !sameValue(saved.exchangeRate, draft.exchangeRate) ||
+    !sameValue(saved.campaigns, draft.campaigns);
 }

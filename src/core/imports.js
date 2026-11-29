@@ -130,14 +130,16 @@ export function applyStatementImportSelection(
 }
 
 /** New records carry an explicit link; legacy imports used fingerprint:index IDs. */
+export function statementIdForTransaction({ id, statementId }) {
+  if (statementId != null) return statementId;
+  const separator = id.lastIndexOf(':');
+  return separator >= 0 && /^\d+$/.test(id.slice(separator + 1))
+    ? id.slice(0, separator)
+    : null;
+}
+
 export function belongsToStatement(transaction, statementId) {
-  if (transaction.statementId != null)
-    return transaction.statementId === statementId;
-  const prefix = `${statementId}:`;
-  return (
-    transaction.id.startsWith(prefix) &&
-    /^\d+$/.test(transaction.id.slice(prefix.length))
-  );
+  return statementId != null && statementIdForTransaction(transaction) === statementId;
 }
 
 export function removeStatement(workspace, statementId) {

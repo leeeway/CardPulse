@@ -90,6 +90,7 @@ import PdfPasswordDialog from './components/PdfPasswordDialog.jsx';
 import ImportPreviewDialog from './components/ImportPreviewDialog.jsx';
 import { findImportDuplicates } from './core/duplicate-transactions.js';
 import { assertVaultCapacity } from './core/crypto.js';
+import { applyDraftTransactionSelection } from './core/recovery-draft.js';
 import {
   encryptWorkspace,
   readBackupWorkspace,
@@ -472,7 +473,7 @@ export default function App() {
       setVaultBusy(false);
     }
   };
-  const resolveRecovery = async (action) => {
+  const resolveRecovery = async (action, selectedIds) => {
     if (busyRef.current || !recovery) return;
     busyRef.current = true;
     setVaultBusy(true);
@@ -484,8 +485,19 @@ export default function App() {
       } else if (action === 'apply') {
         const { workspace: recoveredWorkspace, campaignDraft, rateDraft } =
           recovery.snapshot;
-        if (recoveredWorkspace) {
-          setWorkspace(recoveredWorkspace);
+        const next = recoveredWorkspace
+          ? applyDraftTransactionSelection(workspace, recoveredWorkspace, selectedIds)
+          : workspace;
+        const workspaceChanged = next !== workspace;
+        const remainingDraft = workspaceChanged || campaignDraft || rateDraft !== null
+          ? { workspace: workspaceChanged ? next : null, campaignDraft, rateDraft }
+          : null;
+        if (workspaceChanged) assertVaultCapacity(next);
+        // Commit the selection to the recovery file before closing the preview.
+        // A restart must offer the selected changes, even before manual save.
+        await checkpointDraft(remainingDraft);
+        if (workspaceChanged) {
+          setWorkspace(next);
           setDirty(true);
         }
         setCampaignDraft(campaignDraft);
