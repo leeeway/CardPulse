@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { bankOf, cardName, getBank } from '../core/banks.js';
 import { channelText } from '../core/i18n.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
@@ -112,11 +112,41 @@ function TransactionDetails({ before, after, savedStatements, draftStatements, l
   );
 }
 
+function SelectionButtons({
+  ids,
+  selectedIds,
+  onSelect,
+  busy,
+  selectLabel,
+  clearLabel,
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={busy || ids.every((id) => selectedIds.has(id))}
+        onClick={() => onSelect(ids, true)}
+      >
+        {selectLabel}
+      </button>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={busy || !ids.some((id) => selectedIds.has(id))}
+        onClick={() => onSelect(ids, false)}
+      >
+        {clearLabel}
+      </button>
+    </>
+  );
+}
+
 export default function RecoveryTransactionChanges({
   changes,
   selectedIds,
   allSelected,
-  onToggle,
+  onSelect,
   onToggleAll,
   busy,
   ...details
@@ -128,6 +158,12 @@ export default function RecoveryTransactionChanges({
   const rows = changes[group];
   const start = page * PAGE_SIZE;
   const pageCount = Math.ceil(rows.length / PAGE_SIZE);
+  const visibleRows = rows.slice(start, start + PAGE_SIZE);
+  const groupIds = useMemo(
+    () => rows.map((row) => group === 'changed' ? row.after.id : row.id),
+    [rows, group],
+  );
+  const selection = { selectedIds, onSelect, busy };
   const goTo = (nextPage) => {
     setPage(nextPage);
     setExpandedId(null);
@@ -159,6 +195,14 @@ export default function RecoveryTransactionChanges({
           {t(allSelected ? '清空交易选择' : '选中全部交易')}
         </button>
       </div>
+      <div className="recovery-transaction-controls">
+        <SelectionButtons
+          {...selection}
+          ids={groupIds}
+          selectLabel={t('全选本组')}
+          clearLabel={t('取消本组选择')}
+        />
+      </div>
       {pageCount > 1 && (
         <nav className="recovery-transaction-controls" aria-label={t('草稿交易分页')}>
           <button
@@ -184,10 +228,16 @@ export default function RecoveryTransactionChanges({
           >
             {t('下一页')}
           </button>
+          <SelectionButtons
+            {...selection}
+            ids={groupIds.slice(start, start + PAGE_SIZE)}
+            selectLabel={t('全选本页')}
+            clearLabel={t('取消本页选择')}
+          />
         </nav>
       )}
       <ul className="recovery-transaction-list">
-        {rows.slice(start, start + PAGE_SIZE).map((row) => {
+        {visibleRows.map((row) => {
           const before = group === 'changed' ? row.before : group === 'removed' ? row : null;
           const after = group === 'changed' ? row.after : group === 'added' ? row : null;
           const tx = after || before;
@@ -200,7 +250,7 @@ export default function RecoveryTransactionChanges({
                   aria-label={t('恢复交易 {description}', { description: tx.description })}
                   checked={selectedIds.has(tx.id)}
                   disabled={busy}
-                  onChange={() => onToggle(tx.id)}
+                  onChange={(event) => onSelect([tx.id], event.target.checked)}
                 />
                 <button
                   type="button"

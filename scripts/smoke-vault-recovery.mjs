@@ -80,7 +80,8 @@ const draftFileFor = (vaultContents) => {
   const revision = createHash('sha256').update(parseBackup(vaultContents.toString())).digest('hex');
   return join(draftDirectory, `${revision}.cardpulse`);
 };
-const waitForDraft = () => expect(page.getByRole('status'))
+const workspaceStatus = () => page.locator('.workspace-status');
+const waitForDraft = () => expect(workspaceStatus())
   .toContainText('恢复草稿已在本机加密保存。');
 const preview = () => page.getByRole('dialog', { name: '预览恢复草稿' });
 const forceQuit = async () => {
@@ -135,7 +136,7 @@ try {
   assert.deepEqual(await readFile(vaultFile), firstSave);
   assert.deepEqual(await temporaryFiles(), []);
   await button('取消').click();
-  await expect(page.getByRole('status')).toContainText('有未保存的修改');
+  await expect(workspaceStatus()).toContainText('有未保存的修改');
   await expect(rateField()).toHaveValue('0.92');
   await submitSave();
   await expect(dialog()).toBeHidden();
@@ -230,7 +231,7 @@ try {
   assert.deepEqual(await readFile(vaultFile), lastGoodSave);
   await button('恢复草稿').click();
   await expect(rateField()).toHaveValue('0.93');
-  await expect(page.getByRole('status')).toContainText('有未保存的修改');
+  await expect(workspaceStatus()).toContainText('有未保存的修改');
   assert.deepEqual(await readFile(vaultFile), lastGoodSave);
   await page.evaluate(() => {
     const confirm = window.confirm;
@@ -293,7 +294,7 @@ try {
   await stubBackupDialogs(safetyCopyFile);
   await button('确认恢复').click();
   await expect(dialog()).toBeHidden();
-  await expect(page.getByRole('status')).toContainText('已移除旧版备份中的异常汇率');
+  await expect(workspaceStatus()).toContainText('已移除旧版备份中的异常汇率');
   assert.deepEqual(await readFile(safetyCopyFile), lastGoodSave);
   assert.equal((await readSaved(safetyCopyFile, password)).exchangeRate.rate, 0.92);
   const restored = await readSaved(vaultFile, backupPassword);
@@ -407,13 +408,57 @@ try {
   await expect(pending()).toHaveText('待恢复 30 笔交易');
   await button('清空交易选择').click();
   await expect(pending()).toHaveText('待恢复 0 笔交易');
+  const selectGroup = changes.getByRole('button', { name: '全选本组', exact: true });
+  const clearGroup = changes.getByRole('button', { name: '取消本组选择', exact: true });
+  const selectPage = pager.getByRole('button', { name: '全选本页', exact: true });
+  const clearPage = pager.getByRole('button', { name: '取消本页选择', exact: true });
+  const nextPage = pager.getByRole('button', { name: '下一页', exact: true });
+  const previousPage = pager.getByRole('button', { name: '上一页', exact: true });
+  await button('修改交易 2').click();
+  await selectGroup.click();
+  await expect(pending()).toHaveText('待恢复 2 笔交易');
+  await button('删除交易 2').click();
+  await selectGroup.click();
+  await expect(pending()).toHaveText('待恢复 4 笔交易');
+  await button('新增交易 26').click();
+  await nextPage.click();
+  await selectPage.click();
+  await expect(pending()).toHaveText('待恢复 5 笔交易');
+  await expect(choose(lastAdded)).toBeChecked();
+  await previousPage.click();
+  await expect(choose(firstAdded)).not.toBeChecked();
+  await selectPage.click();
+  await expect(pending()).toHaveText('待恢复 30 笔交易');
+  await expect(selectPage).toBeDisabled();
+  await clearPage.click();
+  await expect(pending()).toHaveText('待恢复 5 笔交易');
+  await expect(clearPage).toBeDisabled();
+  await nextPage.click();
+  await expect(choose(lastAdded)).toBeChecked();
+  await selectGroup.click();
+  await expect(pending()).toHaveText('待恢复 30 笔交易');
+  await clearGroup.click();
+  await expect(pending()).toHaveText('待恢复 4 笔交易');
+  await expect(choose(lastAdded)).not.toBeChecked();
+  await button('修改交易 2').click();
+  await expect(choose('SYNTHETIC BACKUP TRANSACTION')).toBeChecked();
+  await clearGroup.click();
+  await expect(pending()).toHaveText('待恢复 2 笔交易');
+  await button('删除交易 2').click();
+  await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();
+  await choose('SYNTHETIC REMOVED TRANSACTION').uncheck();
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
+  await clearGroup.click();
+  await expect(pending()).toHaveText('待恢复 0 笔交易');
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
+  await button('新增交易 26').click();
   await expect(pager).toContainText('第 1–25 笔，共 26 笔');
   await choose(firstAdded).check();
   await expect(pending()).toHaveText('待恢复 1 笔交易');
   await expect(changes.getByRole('button', { name: /SYNTHETIC DRAFT TRANSACTION 26 / })).toHaveCount(0);
   await pager.getByRole('button', { name: '下一页' }).click();
   await expect(pager).toContainText('第 26–26 笔，共 26 笔');
-  await choose(lastAdded).check();
+  await selectPage.click();
   await expect(pending()).toHaveText('待恢复 2 笔交易');
   await changes.getByRole('button', { name: /SYNTHETIC DRAFT TRANSACTION 26 / }).click();
   await expect(changes.getByRole('row', { name: '金额 23.45' })).toBeVisible();
@@ -489,7 +534,7 @@ try {
   await expect(preview()).toBeVisible();
   await expect(preview().getByRole('row', { name: '交易记录 1 1 1' })).toBeVisible();
   await button('丢弃草稿').click();
-  await expect(page.getByRole('status')).toContainText('已丢弃恢复草稿');
+  await expect(workspaceStatus()).toContainText('已丢弃恢复草稿');
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await assert.rejects(readFile(draftFileFor(rotatedVault)), { code: 'ENOENT' });
   await button('锁定保险库').click();

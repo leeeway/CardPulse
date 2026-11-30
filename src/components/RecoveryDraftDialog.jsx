@@ -36,30 +36,30 @@ export default function RecoveryDraftDialog({
     () => recovered && compareDraftTransactions(workspace.transactions, recovered.transactions),
     [workspace, recovered],
   );
-  const transactionCount = transactions
-    ? transactions.added.length + transactions.changed.length + transactions.removed.length
-    : 0;
+  const transactionIds = useMemo(
+    () => transactions
+      ? [
+          ...transactions.added.map(({ id }) => id),
+          ...transactions.changed.map(({ after }) => after.id),
+          ...transactions.removed.map(({ id }) => id),
+        ]
+      : [],
+    [transactions],
+  );
+  const transactionCount = transactionIds.length;
   const hasSettingsChanges = snapshot && (
     snapshot.campaignDraft || snapshot.rateDraft !== null ||
     (recovered && hasDraftSettingsChanges(workspace, recovered))
   );
-  const toggleTransaction = (id) => {
+  const selectTransactions = (ids, checked) => {
     setSelectedIds((previous) => {
       const next = new Set(previous);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      for (const id of ids) {
+        if (checked) next.add(id);
+        else next.delete(id);
+      }
       return next;
     });
-  };
-  const toggleAll = () => {
-    setSelectedIds((previous) => previous.size === transactionCount
-      ? new Set()
-      : new Set([
-        ...transactions.added.map(({ id }) => id),
-        ...transactions.changed.map(({ after }) => after.id),
-        ...transactions.removed.map(({ id }) => id),
-      ]),
-    );
   };
   const preview = useMemo(() => {
     if (!recovered) return [];
@@ -145,8 +145,10 @@ export default function RecoveryDraftDialog({
             draftStatements={recovered.statements}
             selectedIds={selectedIds}
             allSelected={selectedIds.size === transactionCount}
-            onToggle={toggleTransaction}
-            onToggleAll={toggleAll}
+            onSelect={selectTransactions}
+            onToggleAll={() =>
+              selectTransactions(transactionIds, selectedIds.size !== transactionCount)
+            }
             busy={busy}
             locale={locale}
             t={t}
