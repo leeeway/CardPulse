@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, getBank } from '../core/banks.js';
 import { channelText } from '../core/i18n.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
@@ -35,6 +35,10 @@ const SNAPSHOT_FIELDS = Object.keys(FIELDS).filter(
 
 function transactionId(group, row) {
   return group === 'changed' ? row.after.id : row.id;
+}
+
+function matchesDescription(transaction, query) {
+  return (transaction.description || '').toLowerCase().includes(query);
 }
 
 function literal(value) {
@@ -159,16 +163,35 @@ export default function RecoveryTransactionChanges({
   ...details
 }) {
   const { t } = details;
-  const [group, setGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
+  const searchInput = useRef(null);
+  const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
+  const [search, setSearch] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
+  const query = search.trim().toLowerCase();
+  const matchingGroups = useMemo(() => {
+    if (!query) return changes;
+    return {
+      added: changes.added.filter((row) => matchesDescription(row, query)),
+      changed: changes.changed.filter(({ before, after }) =>
+        matchesDescription(before, query) || matchesDescription(after, query),
+      ),
+      removed: changes.removed.filter((row) => matchesDescription(row, query)),
+    };
+  }, [changes, query]);
   const displayedGroups = useMemo(() => {
-    if (!selectedOnly) return changes;
+    if (!selectedOnly) return matchingGroups;
     return Object.fromEntries(GROUPS.map(([key]) => [
-      key, changes[key].filter((row) => selectedIds.has(transactionId(key, row))),
+      key, matchingGroups[key].filter((row) => selectedIds.has(transactionId(key, row))),
     ]));
-  }, [changes, selectedIds, selectedOnly]);
+  }, [matchingGroups, selectedIds, selectedOnly]);
+  const group = query && !displayedGroups[activeGroup].length
+    ? GROUPS.find(([key]) => displayedGroups[key].length)?.[0] ?? activeGroup
+    : activeGroup;
+  const availableGroups = query ? displayedGroups : changes;
+  const resultCount = displayedGroups.added.length + displayedGroups.changed.length +
+    displayedGroups.removed.length;
   const rows = displayedGroups[group];
   const pageCount = Math.ceil(rows.length / PAGE_SIZE);
   const currentPage = Math.min(page, Math.max(0, pageCount - 1));
@@ -183,14 +206,18 @@ export default function RecoveryTransactionChanges({
     setPage(nextPage);
     setExpandedId(null);
   };
+  const updateSearch = (value) => {
+    setSearch(value);
+    goTo(0);
+  };
   const toggleSelectedOnly = (checked) => {
     setSelectedOnly(checked);
     goTo(0);
-    if (!checked) return;
+    if (!checked || query) return;
     const hasSelection = (key) => changes[key].some((row) => selectedIds.has(transactionId(key, row)));
     if (!hasSelection(group)) {
       const selectedGroup = GROUPS.find(([key]) => hasSelection(key));
-      if (selectedGroup) setGroup(selectedGroup[0]);
+      if (selectedGroup) setActiveGroup(selectedGroup[0]);
     }
   };
   return (
@@ -198,6 +225,32 @@ export default function RecoveryTransactionChanges({
       <h3 id="recovery-transactions-title">{t('逐笔交易变更')}</h3>
       <p className="muted small">
         {t('确认后，草稿只保留勾选的交易变更。未勾选的交易沿用正式账本中的状态。')}
+      </p>
+      <div className="recovery-transaction-controls recovery-transaction-search">
+        <label className="field">
+          <span>{t('按商户与描述搜索')}</span>
+          <input
+            ref={searchInput}
+            type="search"
+            value={search}
+            disabled={busy}
+            onChange={(event) => updateSearch(event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || !search}
+          onClick={() => {
+            updateSearch('');
+            searchInput.current.focus();
+          }}
+        >
+          {t('清空搜索')}
+        </button>
+      </div>
+      <p className="muted small" aria-live="polite" aria-atomic="true">
+        {query && t('搜索结果 {count} 笔交易', { count: resultCount })}
       </p>
       <div className="recovery-transaction-controls">
         <label className="checkbox-label">
@@ -216,16 +269,16 @@ export default function RecoveryTransactionChanges({
             className={group === key ? 'btn btn-primary' : 'btn btn-secondary'}
             type="button"
             aria-pressed={group === key}
-            disabled={!changes[key].length}
+            disabled={!availableGroups[key].length}
             onClick={() => {
-              setGroup(key);
+              setActiveGroup(key);
               goTo(0);
             }}
           >
             {t(label, { count: displayedGroups[key].length })}
           </button>
         ))}
-        {!selectedOnly && (
+        {!selectedOnly && !query && (
           <button type="button" className="btn btn-secondary" disabled={busy}
             onClick={onToggleAll}>
             {t(allSelected ? '清空交易选择' : '选中全部交易')}
@@ -275,9 +328,10 @@ export default function RecoveryTransactionChanges({
           />
         </nav>
       )}
-      {rows.length === 0 ? (
+      {rows.length === 0 && !query && (
         <p className="muted small">{t('本组暂无已勾选交易。')}</p>
-      ) : (
+      )}
+      {rows.length > 0 && (
         <ul className="recovery-transaction-list">
           {visibleRows.map((row) => {
             const before = group === 'changed' ? row.before : group === 'removed' ? row : null;
