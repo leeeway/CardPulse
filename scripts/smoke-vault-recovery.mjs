@@ -203,7 +203,7 @@ try {
       description: 'SYNTHETIC REMOVED TRANSACTION',
       amount: '15.00',
       currency: 'HKD',
-      direction: 'debit',
+      direction: 'credit',
       sources: [{ fileName: 'removed-synthetic.csv', row: 2 }],
     }, {
       id: 'keep-deleted-transaction',
@@ -347,9 +347,13 @@ try {
     mimeType: 'text/csv',
     buffer: Buffer.from([
       'day,transactionDay,description,amount,currency,direction',
-      ...Array.from({ length: 26 }, (_, index) =>
-        `${date},${index < 25 ? previousDate : ''},SYNTHETIC DRAFT TRANSACTION ${index + 1},23.45,HKD,debit`,
-      ),
+      ...Array.from({ length: 26 }, (_, index) => {
+        const transactionDay = index < 25 ? previousDate : '';
+        const description = `SYNTHETIC DRAFT TRANSACTION ${index + 1}`;
+        const amount = index === 1 ? '23.46' : '23.45';
+        const currency = index === 0 ? 'CNY' : 'HKD';
+        return [date, transactionDay, description, amount, currency, 'debit'].join(',');
+      }),
     ].join('\n')),
   });
   await confirmStatementImport(page);
@@ -418,6 +422,10 @@ try {
   const bank = changes.getByLabel('银行', { exact: true });
   const card = changes.getByLabel('卡片', { exact: true });
   const clearBankCard = changes.getByRole('button', { name: '清空银行和卡片筛选', exact: true });
+  const currency = changes.getByLabel('币种', { exact: true });
+  const minimumAmount = changes.getByLabel('最低金额', { exact: true });
+  const maximumAmount = changes.getByLabel('最高金额', { exact: true });
+  const clearAmounts = changes.getByRole('button', { name: '清空币种和金额筛选', exact: true });
   const firstAdded = 'SYNTHETIC DRAFT TRANSACTION 1';
   const lastAdded = 'SYNTHETIC DRAFT TRANSACTION 26';
   await expect(pending()).toHaveText('待恢复 0 笔交易');
@@ -501,6 +509,8 @@ try {
   await search.fill('synthetic draft transaction');
   await bank.selectOption('hsbc');
   await card.selectOption({ label: 'HSBC Pulse' });
+  await minimumAmount.fill('23.45');
+  await maximumAmount.fill('23.46');
   await dateTo.fill(previousDate);
   await expect(searchResults).toHaveText('筛选结果 25 笔交易');
   await expect(choose(lastAdded)).toHaveCount(0);
@@ -525,6 +535,36 @@ try {
   await expect(searchResults).toHaveText('筛选结果 0 笔交易');
   await expect(pending()).toHaveText('待恢复 26 笔交易');
   await card.selectOption({ label: 'HSBC Pulse' });
+  await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  await expect(choose(firstAdded)).toBeChecked();
+  await nextPage.click();
+  await expect(choose(lastAdded)).toBeChecked();
+  await currency.selectOption('CNY');
+  await expect(searchResults).toHaveText('筛选结果 1 笔交易');
+  await expect(pager).toHaveCount(0);
+  await expect(choose(firstAdded)).toBeChecked();
+  await minimumAmount.fill('23.46');
+  await expect(searchResults).toHaveText('筛选结果 0 笔交易');
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
+  await currency.selectOption('HKD');
+  await expect(searchResults).toHaveText('筛选结果 1 笔交易');
+  await expect(choose('SYNTHETIC DRAFT TRANSACTION 2')).toBeChecked();
+  await minimumAmount.fill('23.451');
+  await expect(changes.getByRole('alert')).toHaveText('金额须为非负数，最多两位小数。');
+  await expect(searchResults).toHaveText('筛选结果 0 笔交易');
+  await minimumAmount.fill('23.47');
+  await expect(changes.getByRole('alert')).toHaveText('最低金额不能高于最高金额。');
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
+  await clearAmounts.click();
+  await expect(currency).toHaveValue('');
+  await expect(minimumAmount).toHaveValue('');
+  await expect(maximumAmount).toHaveValue('');
+  await expect(changes.getByRole('alert')).toHaveCount(0);
+  await expect(bank).toHaveValue('hsbc');
+  await expect(dateFrom).toHaveValue(previousDate);
+  await expect(search).toHaveValue('synthetic draft transaction');
+  await expect(selectedOnly).toBeChecked();
+  await expect(searchResults).toHaveText('筛选结果 26 笔交易');
   await expect(pager).toContainText('第 1–25 笔，共 26 笔');
   await expect(choose(firstAdded)).toBeChecked();
   await nextPage.click();
@@ -645,6 +685,9 @@ try {
   await dateTo.fill(date);
   await bank.selectOption('bochk');
   await card.selectOption({ label: '自定义卡片' });
+  await currency.selectOption('HKD');
+  await minimumAmount.fill('15');
+  await maximumAmount.fill('15.00');
   await expect(searchResults).toHaveText('筛选结果 1 笔交易');
   await expect(button('删除交易 1')).toHaveAttribute('aria-pressed', 'true');
   await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();
