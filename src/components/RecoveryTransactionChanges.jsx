@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, getBank } from '../core/banks.js';
+import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
 import { changedTransactionFields } from '../core/recovery-draft.js';
@@ -37,8 +38,8 @@ function transactionId(group, row) {
   return group === 'changed' ? row.after.id : row.id;
 }
 
-function matchesDescription(transaction, query) {
-  return (transaction.description || '').toLowerCase().includes(query);
+function transactionDate(transaction) {
+  return transaction.transactionDay || transaction.day;
 }
 
 function literal(value) {
@@ -167,29 +168,44 @@ export default function RecoveryTransactionChanges({
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const query = search.trim().toLowerCase();
+  const hasDateFilter = Boolean(from || to);
+  const hasFilters = Boolean(query) || hasDateFilter;
+  let dateError = '';
+  if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) {
+    dateError = '日期须为有效的 YYYY-MM-DD';
+  } else if (from && to && from > to) {
+    dateError = '起始日期不能晚于结束日期';
+  }
+  const dateErrorId = dateError ? 'recovery-transaction-date-error' : undefined;
   const matchingGroups = useMemo(() => {
-    if (!query) return changes;
-    return {
-      added: changes.added.filter((row) => matchesDescription(row, query)),
-      changed: changes.changed.filter(({ before, after }) =>
-        matchesDescription(before, query) || matchesDescription(after, query),
-      ),
-      removed: changes.removed.filter((row) => matchesDescription(row, query)),
+    if (dateError) return { added: [], changed: [], removed: [] };
+    if (!hasFilters) return changes;
+    const matches = (transaction) => {
+      const day = transactionDate(transaction);
+      return (!from || day >= from) && (!to || day <= to) &&
+        (!query || transaction.description.toLowerCase().includes(query));
     };
-  }, [changes, query]);
+    return {
+      added: changes.added.filter(matches),
+      changed: changes.changed.filter(({ before, after }) => matches(before) || matches(after)),
+      removed: changes.removed.filter(matches),
+    };
+  }, [changes, dateError, from, hasFilters, query, to]);
   const displayedGroups = useMemo(() => {
     if (!selectedOnly) return matchingGroups;
     return Object.fromEntries(GROUPS.map(([key]) => [
       key, matchingGroups[key].filter((row) => selectedIds.has(transactionId(key, row))),
     ]));
   }, [matchingGroups, selectedIds, selectedOnly]);
-  const group = query && !displayedGroups[activeGroup].length
+  const group = hasFilters && !displayedGroups[activeGroup].length
     ? GROUPS.find(([key]) => displayedGroups[key].length)?.[0] ?? activeGroup
     : activeGroup;
-  const availableGroups = query ? displayedGroups : changes;
+  const availableGroups = hasFilters ? displayedGroups : changes;
   const resultCount = displayedGroups.added.length + displayedGroups.changed.length +
     displayedGroups.removed.length;
   const rows = displayedGroups[group];
@@ -213,7 +229,7 @@ export default function RecoveryTransactionChanges({
   const toggleSelectedOnly = (checked) => {
     setSelectedOnly(checked);
     goTo(0);
-    if (!checked || query) return;
+    if (!checked || hasFilters) return;
     const hasSelection = (key) => changes[key].some((row) => selectedIds.has(transactionId(key, row)));
     if (!hasSelection(group)) {
       const selectedGroup = GROUPS.find(([key]) => hasSelection(key));
@@ -249,8 +265,60 @@ export default function RecoveryTransactionChanges({
           {t('清空搜索')}
         </button>
       </div>
+      <div
+        className="recovery-transaction-controls recovery-transaction-search"
+        role="group"
+        aria-label={t('按交易日期筛选')}
+      >
+        <label className="field">
+          <span>{t('交易起始日期')}</span>
+          <input
+            type="date"
+            value={from}
+            max={to || undefined}
+            disabled={busy}
+            aria-invalid={Boolean(dateError)}
+            aria-describedby={dateErrorId}
+            onChange={(event) => {
+              setFrom(event.target.value);
+              goTo(0);
+            }}
+          />
+        </label>
+        <label className="field">
+          <span>{t('交易截止日期')}</span>
+          <input
+            type="date"
+            value={to}
+            min={from || undefined}
+            disabled={busy}
+            aria-invalid={Boolean(dateError)}
+            aria-describedby={dateErrorId}
+            onChange={(event) => {
+              setTo(event.target.value);
+              goTo(0);
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || !hasDateFilter}
+          onClick={() => {
+            setFrom('');
+            setTo('');
+            goTo(0);
+          }}
+        >
+          {t('清空日期筛选')}
+        </button>
+      </div>
+      <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
+      {dateError && <p className="error" id={dateErrorId} role="alert">{t(dateError)}</p>}
       <p className="muted small" aria-live="polite" aria-atomic="true">
-        {query && t('搜索结果 {count} 笔交易', { count: resultCount })}
+        {hasFilters && t(hasDateFilter ? '筛选结果 {count} 笔交易' : '搜索结果 {count} 笔交易', {
+          count: resultCount,
+        })}
       </p>
       <div className="recovery-transaction-controls">
         <label className="checkbox-label">
@@ -278,7 +346,7 @@ export default function RecoveryTransactionChanges({
             {t(label, { count: displayedGroups[key].length })}
           </button>
         ))}
-        {!selectedOnly && !query && (
+        {!selectedOnly && !hasFilters && (
           <button type="button" className="btn btn-secondary" disabled={busy}
             onClick={onToggleAll}>
             {t(allSelected ? '清空交易选择' : '选中全部交易')}
@@ -328,7 +396,7 @@ export default function RecoveryTransactionChanges({
           />
         </nav>
       )}
-      {rows.length === 0 && !query && (
+      {rows.length === 0 && !hasFilters && (
         <p className="muted small">{t('本组暂无已勾选交易。')}</p>
       )}
       {rows.length > 0 && (
@@ -338,6 +406,8 @@ export default function RecoveryTransactionChanges({
             const after = group === 'changed' ? row.after : group === 'added' ? row : null;
             const tx = after || before;
             const expanded = expandedId === tx.id;
+            const day = transactionDate(tx);
+            const previousDay = before && after ? transactionDate(before) : day;
             return (
               <li key={tx.id}>
                 <div className="recovery-transaction-row">
@@ -356,7 +426,8 @@ export default function RecoveryTransactionChanges({
                   >
                     <strong>{tx.description}</strong>
                     <span className="muted small">
-                      {tx.day} · {tx.direction === 'credit' ? '−' : '+'}{tx.amount} {tx.currency}
+                    {previousDay !== day ? `${previousDay} → ${day}` : day}
+                    {' · '}{tx.direction === 'credit' ? '−' : '+'}{tx.amount} {tx.currency}
                     </span>
                   </button>
                 </div>

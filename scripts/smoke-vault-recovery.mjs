@@ -23,6 +23,7 @@ const damagedCopyFile = join(profile, 'damaged-before-restore.cardpulse');
 const password = 'desktop recovery smoke password';
 const backupPassword = 'legacy backup smoke password';
 const date = getHongKongDate();
+const previousDate = getHongKongDate(new Date(Date.parse(date) - 86_400_000));
 const binary = process.env.CARDPULSE_DESKTOP_EXECUTABLE;
 const temporaryFiles = async () =>
   (await readdir(profile)).filter((name) => /^vault\.cardpulse\..+\.tmp$/.test(name));
@@ -339,9 +340,9 @@ try {
     name: 'recovery-draft.csv',
     mimeType: 'text/csv',
     buffer: Buffer.from([
-      'day,description,amount,currency,direction',
+      'day,transactionDay,description,amount,currency,direction',
       ...Array.from({ length: 26 }, (_, index) =>
-        `${date},SYNTHETIC DRAFT TRANSACTION ${index + 1},23.45,HKD,debit`,
+        `${date},${index < 25 ? previousDate : ''},SYNTHETIC DRAFT TRANSACTION ${index + 1},23.45,HKD,debit`,
       ),
     ].join('\n')),
   });
@@ -405,6 +406,9 @@ try {
   const search = changes.getByRole('searchbox', { name: '按商户与描述搜索', exact: true });
   const searchResults = changes.locator('p[aria-live]');
   const clearSearch = changes.getByRole('button', { name: '清空搜索', exact: true });
+  const dateFrom = changes.getByLabel('交易起始日期', { exact: true });
+  const dateTo = changes.getByLabel('交易截止日期', { exact: true });
+  const clearDates = changes.getByRole('button', { name: '清空日期筛选', exact: true });
   const firstAdded = 'SYNTHETIC DRAFT TRANSACTION 1';
   const lastAdded = 'SYNTHETIC DRAFT TRANSACTION 26';
   await expect(pending()).toHaveText('待恢复 0 笔交易');
@@ -470,17 +474,51 @@ try {
   await button('新增交易 26').click();
   await selectGroup.click();
   await selectedOnly.check();
+  await search.fill('synthetic draft transaction');
+  await dateTo.fill(previousDate);
+  await expect(searchResults).toHaveText('筛选结果 25 笔交易');
+  await expect(choose(lastAdded)).toHaveCount(0);
+  await expect(changes.getByRole('button', { name: /^SYNTHETIC DRAFT TRANSACTION 1 / }))
+    .toContainText(previousDate);
+  await dateFrom.fill(date);
+  await expect(changes.getByRole('alert')).toHaveText('起始日期不能晚于结束日期');
+  await expect(searchResults).toHaveText('筛选结果 0 笔交易');
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
+  await dateTo.fill(date);
+  await expect(changes.getByRole('alert')).toHaveCount(0);
+  await expect(searchResults).toHaveText('筛选结果 1 笔交易');
+  await expect(choose(lastAdded)).toBeChecked();
+  await dateFrom.fill(previousDate);
+  await expect(searchResults).toHaveText('筛选结果 26 笔交易');
   await expect(pending()).toHaveText('待恢复 26 笔交易');
   await expect(pager).toContainText('第 1–25 笔，共 26 笔');
   await nextPage.click();
   await expect(pager).toContainText('第 26–26 笔，共 26 笔');
   await expect(choose(lastAdded)).toBeChecked();
+  await clearDates.click();
+  await expect(dateFrom).toHaveValue('');
+  await expect(dateTo).toHaveValue('');
+  await expect(search).toHaveValue('synthetic draft transaction');
+  await expect(selectedOnly).toBeChecked();
+  await expect(searchResults).toHaveText('搜索结果 26 笔交易');
+  await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  await expect(choose(firstAdded)).toBeChecked();
+  await nextPage.click();
+  await expect(choose(lastAdded)).toBeChecked();
+  await dateFrom.fill(previousDate);
+  await expect(searchResults).toHaveText('筛选结果 26 笔交易');
+  await nextPage.click();
   await choose(lastAdded).click();
   await expect(pending()).toHaveText('待恢复 25 笔交易');
+  await expect(searchResults).toHaveText('筛选结果 25 笔交易');
   await expect(button('新增交易 25')).toBeVisible();
   await expect(pager).toHaveCount(0);
   await expect(choose(firstAdded)).toBeChecked();
   await expect(choose(lastAdded)).toHaveCount(0);
+  await clearSearch.click();
+  await expect(dateFrom).toHaveValue(previousDate);
+  await expect(searchResults).toHaveText('筛选结果 25 笔交易');
+  await clearDates.click();
   await selectedOnly.uncheck();
   await expect(pager).toContainText('第 1–25 笔，共 26 笔');
   await expect(choose(firstAdded)).toBeChecked();
@@ -562,7 +600,9 @@ try {
   await button('新增交易 1').click();
   await expect(choose(lastAdded)).toBeChecked();
   await search.fill('removed transaction');
-  await expect(searchResults).toHaveText('搜索结果 1 笔交易');
+  await dateFrom.fill(date);
+  await dateTo.fill(date);
+  await expect(searchResults).toHaveText('筛选结果 1 笔交易');
   await expect(button('删除交易 1')).toHaveAttribute('aria-pressed', 'true');
   await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();
   await expect(pending()).toHaveText('待恢复 3 笔交易');
