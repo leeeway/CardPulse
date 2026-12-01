@@ -186,6 +186,8 @@ try {
       channel: { key: 'standard', uncertain: true, pulse: false },
     }, {
       id: 'keep-original-review',
+      bankId: 'hsbc',
+      ruleId: 'hsbc_red',
       day: date,
       description: 'SYNTHETIC KEEP ORIGINAL CLASSIFICATION',
       amount: '30.00',
@@ -194,6 +196,8 @@ try {
       category: 'spend',
     }, {
       id: 'removed-transaction',
+      bankId: 'bochk',
+      ruleId: 'bochk_custom',
       statementId: 'deleted-statement',
       day: date,
       description: 'SYNTHETIC REMOVED TRANSACTION',
@@ -203,6 +207,8 @@ try {
       sources: [{ fileName: 'removed-synthetic.csv', row: 2 }],
     }, {
       id: 'keep-deleted-transaction',
+      bankId: 'bochk',
+      ruleId: 'bochk_custom',
       statementId: 'deleted-statement',
       day: date,
       description: 'SYNTHETIC KEPT TRANSACTION',
@@ -409,6 +415,9 @@ try {
   const dateFrom = changes.getByLabel('交易起始日期', { exact: true });
   const dateTo = changes.getByLabel('交易截止日期', { exact: true });
   const clearDates = changes.getByRole('button', { name: '清空日期筛选', exact: true });
+  const bank = changes.getByLabel('银行', { exact: true });
+  const card = changes.getByLabel('卡片', { exact: true });
+  const clearBankCard = changes.getByRole('button', { name: '清空银行和卡片筛选', exact: true });
   const firstAdded = 'SYNTHETIC DRAFT TRANSACTION 1';
   const lastAdded = 'SYNTHETIC DRAFT TRANSACTION 26';
   await expect(pending()).toHaveText('待恢复 0 笔交易');
@@ -416,6 +425,21 @@ try {
   await expect(pending()).toHaveText('待恢复 30 笔交易');
   await button('清空交易选择').click();
   await expect(pending()).toHaveText('待恢复 0 笔交易');
+  await card.selectOption({ label: '卡片未记录' });
+  await expect(searchResults).toHaveText('筛选结果 1 笔交易');
+  await expect(choose('SYNTHETIC BACKUP TRANSACTION')).toBeVisible();
+  await card.selectOption({ label: 'HSBC Red' });
+  await expect(searchResults).toHaveText('筛选结果 1 笔交易');
+  await expect(choose('SYNTHETIC KEEP ORIGINAL CLASSIFICATION')).toBeVisible();
+  await bank.selectOption('bochk');
+  await expect(card).toHaveValue('');
+  await expect(card.getByRole('option', { name: 'HSBC Red' })).toHaveCount(0);
+  await expect(searchResults).toHaveText('筛选结果 2 笔交易');
+  await card.selectOption({ label: '自定义卡片' });
+  await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeVisible();
+  await clearBankCard.click();
+  await expect(bank).toHaveValue('');
+  await expect(card).toHaveValue('');
   const selectGroup = changes.getByRole('button', { name: '全选本组', exact: true });
   const clearGroup = changes.getByRole('button', { name: '取消本组选择', exact: true });
   const selectPage = pager.getByRole('button', { name: '全选本页', exact: true });
@@ -475,6 +499,8 @@ try {
   await selectGroup.click();
   await selectedOnly.check();
   await search.fill('synthetic draft transaction');
+  await bank.selectOption('hsbc');
+  await card.selectOption({ label: 'HSBC Pulse' });
   await dateTo.fill(previousDate);
   await expect(searchResults).toHaveText('筛选结果 25 笔交易');
   await expect(choose(lastAdded)).toHaveCount(0);
@@ -495,6 +521,21 @@ try {
   await nextPage.click();
   await expect(pager).toContainText('第 26–26 笔，共 26 笔');
   await expect(choose(lastAdded)).toBeChecked();
+  await card.selectOption({ label: 'HSBC Red' });
+  await expect(searchResults).toHaveText('筛选结果 0 笔交易');
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
+  await card.selectOption({ label: 'HSBC Pulse' });
+  await expect(pager).toContainText('第 1–25 笔，共 26 笔');
+  await expect(choose(firstAdded)).toBeChecked();
+  await nextPage.click();
+  await expect(choose(lastAdded)).toBeChecked();
+  await clearBankCard.click();
+  await expect(dateFrom).toHaveValue(previousDate);
+  await expect(dateTo).toHaveValue(date);
+  await expect(selectedOnly).toBeChecked();
+  await expect(search).toHaveValue('synthetic draft transaction');
+  await expect(searchResults).toHaveText('筛选结果 26 笔交易');
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
   await clearDates.click();
   await expect(dateFrom).toHaveValue('');
   await expect(dateTo).toHaveValue('');
@@ -602,6 +643,8 @@ try {
   await search.fill('removed transaction');
   await dateFrom.fill(date);
   await dateTo.fill(date);
+  await bank.selectOption('bochk');
+  await card.selectOption({ label: '自定义卡片' });
   await expect(searchResults).toHaveText('筛选结果 1 笔交易');
   await expect(button('删除交易 1')).toHaveAttribute('aria-pressed', 'true');
   await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();

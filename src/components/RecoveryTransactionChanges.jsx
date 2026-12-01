@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { bankOf, cardName, getBank } from '../core/banks.js';
+import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
@@ -42,6 +42,27 @@ function transactionDate(transaction) {
   return transaction.transactionDay || transaction.day;
 }
 
+function bankLabel(bankId, locale) {
+  const bank = getBank(bankId);
+  return (locale === 'zh-TW' ? bank?.traditional : bank?.name) || bankId;
+}
+
+function draftBankCards(changes) {
+  const cardsByBank = new Map();
+  const include = (transaction) => {
+    const bankId = bankOf(transaction);
+    if (!cardsByBank.has(bankId)) cardsByBank.set(bankId, new Set());
+    cardsByBank.get(bankId).add(transaction.ruleId || '');
+  };
+  changes.added.forEach(include);
+  changes.changed.forEach(({ before, after }) => {
+    include(before);
+    include(after);
+  });
+  changes.removed.forEach(include);
+  return [...cardsByBank];
+}
+
 function literal(value) {
   if (value == null) return '—';
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
@@ -61,10 +82,8 @@ function fieldValue(tx, field, statements, locale, t) {
       return t(categoryText(categoryForTransaction(tx)));
     case 'channel':
       return channelName(value, t);
-    case 'bankId': {
-      const bank = getBank(bankOf(tx));
-      return (locale === 'zh-TW' ? bank?.traditional : bank?.name) || literal(value);
-    }
+    case 'bankId':
+      return bankLabel(bankOf(tx), locale);
     case 'ruleId':
       return value ? t(cardName(value)) : '—';
     case 'statementId':
@@ -163,18 +182,24 @@ export default function RecoveryTransactionChanges({
   busy,
   ...details
 }) {
-  const { t } = details;
+  const { locale, t } = details;
   const searchInput = useRef(null);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [bank, setBank] = useState('');
+  const [card, setCard] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const query = search.trim().toLowerCase();
+  const bankCards = useMemo(() => draftBankCards(changes), [changes]);
+  const [cardBank, cardRule] = card ? JSON.parse(card) : [];
+  const effectiveBank = bank || cardBank;
+  const hasBankCardFilter = Boolean(bank || card);
   const hasDateFilter = Boolean(from || to);
-  const hasFilters = Boolean(query) || hasDateFilter;
+  const hasFilters = Boolean(query) || hasDateFilter || hasBankCardFilter;
   let dateError = '';
   if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) {
     dateError = '日期须为有效的 YYYY-MM-DD';
@@ -188,6 +213,8 @@ export default function RecoveryTransactionChanges({
     const matches = (transaction) => {
       const day = transactionDate(transaction);
       return (!from || day >= from) && (!to || day <= to) &&
+        (!effectiveBank || bankOf(transaction) === effectiveBank) &&
+        (!card || (transaction.ruleId || '') === cardRule) &&
         (!query || transaction.description.toLowerCase().includes(query));
     };
     return {
@@ -195,7 +222,7 @@ export default function RecoveryTransactionChanges({
       changed: changes.changed.filter(({ before, after }) => matches(before) || matches(after)),
       removed: changes.removed.filter(matches),
     };
-  }, [changes, dateError, from, hasFilters, query, to]);
+  }, [card, cardRule, changes, dateError, effectiveBank, from, hasFilters, query, to]);
   const displayedGroups = useMemo(() => {
     if (!selectedOnly) return matchingGroups;
     return Object.fromEntries(GROUPS.map(([key]) => [
@@ -242,7 +269,7 @@ export default function RecoveryTransactionChanges({
       <p className="muted small">
         {t('确认后，草稿只保留勾选的交易变更。未勾选的交易沿用正式账本中的状态。')}
       </p>
-      <div className="recovery-transaction-controls recovery-transaction-search">
+      <div className="recovery-transaction-controls recovery-transaction-filters">
         <label className="field">
           <span>{t('按商户与描述搜索')}</span>
           <input
@@ -266,7 +293,7 @@ export default function RecoveryTransactionChanges({
         </button>
       </div>
       <div
-        className="recovery-transaction-controls recovery-transaction-search"
+        className="recovery-transaction-controls recovery-transaction-filters"
         role="group"
         aria-label={t('按交易日期筛选')}
       >
@@ -315,8 +342,70 @@ export default function RecoveryTransactionChanges({
       </div>
       <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
       {dateError && <p className="error" id={dateErrorId} role="alert">{t(dateError)}</p>}
+      <div
+        className="recovery-transaction-controls recovery-transaction-filters"
+        role="group"
+        aria-label={t('按银行和卡片筛选')}
+      >
+        <label className="field">
+          <span>{t('银行')}</span>
+          <select
+            aria-label={t('银行')}
+            value={bank}
+            disabled={busy}
+            onChange={(event) => {
+              const nextBank = event.target.value;
+              setBank(nextBank);
+              if (nextBank && cardBank && nextBank !== cardBank) setCard('');
+              goTo(0);
+            }}
+          >
+            <option value="">{t('全部银行')}</option>
+            {bankCards.map(([id]) => (
+              <option key={id} value={id}>{bankLabel(id, locale)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>{t('卡片')}</span>
+          <select
+            aria-label={t('卡片')}
+            value={card}
+            disabled={busy}
+            onChange={(event) => {
+              setCard(event.target.value);
+              goTo(0);
+            }}
+          >
+            <option value="">{t('全部卡片')}</option>
+            {bankCards.filter(([id]) => !bank || id === bank).map(([id, rules]) => (
+              <optgroup key={id} label={bankLabel(id, locale)}>
+                {[...rules].map((rule) => {
+                  const name = rule ? cardName(rule) : '卡片未记录';
+                  const label = name === '自定义卡片' && !cardsFor(id).includes(rule)
+                    ? `${t(name)} · ${rule}`
+                    : t(name);
+                  return <option key={rule} value={JSON.stringify([id, rule])}>{label}</option>;
+                })}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || !hasBankCardFilter}
+          onClick={() => {
+            setBank('');
+            setCard('');
+            goTo(0);
+          }}
+        >
+          {t('清空银行和卡片筛选')}
+        </button>
+      </div>
       <p className="muted small" aria-live="polite" aria-atomic="true">
-        {hasFilters && t(hasDateFilter ? '筛选结果 {count} 笔交易' : '搜索结果 {count} 笔交易', {
+        {hasFilters && t(hasDateFilter || hasBankCardFilter ? '筛选结果 {count} 笔交易' : '搜索结果 {count} 笔交易', {
           count: resultCount,
         })}
       </p>

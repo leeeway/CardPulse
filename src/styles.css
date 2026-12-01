@@ -1050,10 +1050,10 @@ footer a {
 .recovery-transaction-controls > .checkbox-label input {
   margin: 0;
 }
-.recovery-transaction-search {
+.recovery-transaction-filters {
   align-items: flex-end;
 }
-.recovery-transaction-search > .field {
+.recovery-transaction-filters > .field {
   flex: 1 1 180px;
 }
 .recovery-transaction-list {
