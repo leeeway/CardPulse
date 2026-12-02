@@ -270,6 +270,18 @@ export default function RecoveryTransactionChanges({
   const availableGroups = hasFilters ? displayedGroups : changes;
   const resultCount = displayedGroups.added.length + displayedGroups.changed.length +
     displayedGroups.removed.length;
+  const matchingIds = useMemo(
+    () => hasFilters
+      ? GROUPS.flatMap(([key]) => matchingGroups[key].map((row) => transactionId(key, row)))
+      : [],
+    [hasFilters, matchingGroups],
+  );
+  const hiddenSelectedCount = useMemo(
+    () => hasFilters
+      ? selectedIds.size - matchingIds.reduce((count, id) => count + Number(selectedIds.has(id)), 0)
+      : 0,
+    [hasFilters, matchingIds, selectedIds],
+  );
   const rows = displayedGroups[group];
   const pageCount = Math.ceil(rows.length / PAGE_SIZE);
   const currentPage = Math.min(page, Math.max(0, pageCount - 1));
@@ -291,6 +303,17 @@ export default function RecoveryTransactionChanges({
   const updateAmountFilter = (fields) => {
     setAmountFilter((previous) => ({ ...previous, ...fields }));
     goTo(0);
+  };
+  const resetFilters = () => {
+    setSearch('');
+    setFrom('');
+    setTo('');
+    setBank('');
+    setCard('');
+    setAmountFilter(EMPTY_AMOUNT_FILTER);
+    setSelectedOnly(false);
+    goTo(0);
+    searchInput.current?.focus();
   };
   const toggleSelectedOnly = (checked) => {
     setSelectedOnly(checked);
@@ -501,6 +524,26 @@ export default function RecoveryTransactionChanges({
           count: resultCount,
         })}
       </p>
+      <div className="muted small" aria-live="polite" aria-atomic="true">
+        {hiddenSelectedCount > 0 && t('当前筛选隐藏了 {count} 笔已勾选交易，恢复时仍会包含这些交易。', {
+          count: hiddenSelectedCount,
+        })}
+      </div>
+      {(hasFilters || selectedOnly || search || minimum || maximum) && (
+        <div className="recovery-transaction-controls">
+          {hasFilters && resultCount > 0 && (
+            <SelectionButtons
+              {...selection}
+              ids={matchingIds}
+              selectLabel={t('全选筛选结果')}
+              clearLabel={t('取消筛选结果的勾选')}
+            />
+          )}
+          <button type="button" className="btn btn-ghost" disabled={busy} onClick={resetFilters}>
+            {t('重置预览筛选')}
+          </button>
+        </div>
+      )}
       <div className="recovery-transaction-controls">
         <label className="checkbox-label">
           <input

@@ -454,6 +454,51 @@ try {
   const clearPage = pager.getByRole('button', { name: '取消本页选择', exact: true });
   const nextPage = pager.getByRole('button', { name: '下一页', exact: true });
   const previousPage = pager.getByRole('button', { name: '上一页', exact: true });
+  const selectResults = changes.getByRole('button', { name: '全选筛选结果', exact: true });
+  const clearResults = changes.getByRole('button', { name: '取消筛选结果的勾选', exact: true });
+  const resetFilters = changes.getByRole('button', { name: '重置预览筛选', exact: true });
+  const hiddenSelected = (count) => changes.getByText(
+    `当前筛选隐藏了 ${count} 笔已勾选交易，恢复时仍会包含这些交易。`,
+    { exact: true },
+  );
+  await button('修改交易 2').click();
+  await choose('SYNTHETIC KEEP ORIGINAL CLASSIFICATION').check();
+  await search.fill('transaction');
+  await expect(searchResults).toHaveText('搜索结果 29 笔交易');
+  await expect(hiddenSelected(1)).toBeVisible();
+  await expect(clearResults).toBeDisabled();
+  await selectResults.click();
+  await expect(pending()).toHaveText('待恢复 30 笔交易');
+  await expect(selectResults).toBeDisabled();
+  await expect(choose('SYNTHETIC BACKUP TRANSACTION')).toBeChecked();
+  await button('新增交易 26').click();
+  await nextPage.click();
+  await expect(choose(lastAdded)).toBeChecked();
+  await button('删除交易 2').click();
+  await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();
+  await selectedOnly.check();
+  await expect(selectResults).toHaveCount(0);
+  await clearResults.click();
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
+  await expect(searchResults).toHaveText('搜索结果 0 笔交易');
+  await expect(hiddenSelected(1)).toBeVisible();
+  await dateFrom.fill(previousDate);
+  await dateTo.fill(date);
+  await bank.selectOption('hsbc');
+  await card.selectOption({ label: 'HSBC Red' });
+  await currency.selectOption('HKD');
+  await minimumAmount.fill('20');
+  await maximumAmount.fill('50');
+  await resetFilters.click();
+  await expect(search).toBeFocused();
+  for (const field of [search, dateFrom, dateTo, bank, card, currency, minimumAmount, maximumAmount])
+    await expect(field).toHaveValue('');
+  await expect(selectedOnly).not.toBeChecked();
+  await expect(hiddenSelected(1)).toHaveCount(0);
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
+  await button('修改交易 2').click();
+  await expect(choose('SYNTHETIC KEEP ORIGINAL CLASSIFICATION')).toBeChecked();
+  await choose('SYNTHETIC KEEP ORIGINAL CLASSIFICATION').uncheck();
   await button('修改交易 2').click();
   await selectGroup.click();
   await expect(pending()).toHaveText('待恢复 2 笔交易');
@@ -692,6 +737,7 @@ try {
   await expect(button('删除交易 1')).toHaveAttribute('aria-pressed', 'true');
   await expect(choose('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();
   await expect(pending()).toHaveText('待恢复 3 笔交易');
+  await expect(hiddenSelected(2)).toBeVisible();
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
   const draftFile = draftFileFor(rotatedVault);
   const originalDraftBytes = await readFile(draftFile);
