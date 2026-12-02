@@ -230,16 +230,27 @@ function TransactionPagination({ label, page, total, onPageChange, t, children }
   );
 }
 
-function HiddenClearHistoryButton({ busy, label, onClick }) {
+function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   return (
-    <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClick}>
-      {label}
-    </button>
+    <>
+      {canUndo && (
+        <button type="button" className="btn btn-secondary" disabled={busy}
+          onClick={() => onAction('undo')}>
+          {t('撤销批量取消')}
+        </button>
+      )}
+      {canRedo && (
+        <button type="button" className="btn btn-secondary" disabled={busy}
+          onClick={() => onAction('redo')}>
+          {t('重做批量取消')}
+        </button>
+      )}
+    </>
   );
 }
 
 function HiddenTransactionReview({
-  changes, hiddenIds, busy, onSelect, onClear, historyLabel, onHistoryAction, onReturn, ...details
+  changes, hiddenIds, busy, onSelect, onClear, historyControls, onHistoryAction, onReturn, ...details
 }) {
   const { t } = details;
   const returnButton = useRef(null);
@@ -306,16 +317,15 @@ function HiddenTransactionReview({
         >
           {t('取消全部隐藏勾选')}
         </button>
-        {historyLabel && (
-          <HiddenClearHistoryButton
-            busy={busy}
-            label={historyLabel}
-            onClick={() => {
-              setPage(currentPage);
-              if (!onHistoryAction()) returnButton.current?.focus({ preventScroll: true });
-            }}
-          />
-        )}
+        <HiddenClearHistoryButtons
+          {...historyControls}
+          busy={busy}
+          t={t}
+          onAction={(direction) => {
+            setPage(currentPage);
+            if (!onHistoryAction(direction)) returnButton.current?.focus({ preventScroll: true });
+          }}
+        />
       </div>
       {rows.length > 0 ? (
         <ul className="recovery-transaction-list">
@@ -393,7 +403,7 @@ export default function RecoveryTransactionChanges({
   const searchInput = useRef(null);
   const hiddenCountButton = useRef(null);
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
-  const [hiddenClearHistory, setHiddenClearHistory] = useState(null);
+  const [hiddenClearHistory, setHiddenClearHistory] = useState({ undo: [], redo: [] });
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -507,24 +517,28 @@ export default function RecoveryTransactionChanges({
     (hiddenCountButton.current || searchInput.current)?.focus();
   };
   const clearHiddenSelection = (ids) => {
-    setHiddenClearHistory({ ids, restore: true });
+    setHiddenClearHistory(({ undo }) => ({ undo: [...undo, ids], redo: [] }));
     onSelect(ids, false);
   };
-  const historyLabel = hiddenClearHistory &&
-    t(hiddenClearHistory.restore ? '撤销上次取消勾选' : '重做上次取消勾选');
-  const applyHiddenClearHistory = () => {
-    const { ids, restore } = hiddenClearHistory;
+  const historyControls = {
+    canUndo: hiddenClearHistory.undo.length > 0,
+    canRedo: hiddenClearHistory.redo.length > 0,
+  };
+  const applyHiddenClearHistory = (direction) => {
+    const restore = direction === 'undo';
+    const opposite = restore ? 'redo' : 'undo';
+    const entries = hiddenClearHistory[direction];
     // Carry only the changes made here into the next undo or redo.
-    const affectedIds = ids.filter((id) => selectedIds.has(id) !== restore);
-    if (!affectedIds.length) {
-      setHiddenClearHistory(null);
-      return false;
+    const affectedIds = entries.at(-1).filter((id) => selectedIds.has(id) !== restore);
+    const nextHistory = { ...hiddenClearHistory, [direction]: entries.slice(0, -1) };
+    if (affectedIds.length) {
+      nextHistory[opposite] = [...nextHistory[opposite], affectedIds];
+      setActiveGroup(group);
+      setPage(currentPage);
+      onSelect(affectedIds, restore);
     }
-    setActiveGroup(group);
-    setPage(currentPage);
-    onSelect(affectedIds, restore);
-    setHiddenClearHistory({ ids: affectedIds, restore: !restore });
-    return true;
+    setHiddenClearHistory(nextHistory);
+    return nextHistory[direction].length > 0;
   };
   const resetFilters = () => {
     setSearch('');
@@ -763,15 +777,14 @@ export default function RecoveryTransactionChanges({
           </button>
         )}
       </div>
-      {!hiddenReviewOpen && historyLabel && (
+      {!hiddenReviewOpen && (historyControls.canUndo || historyControls.canRedo) && (
         <div className="recovery-transaction-controls">
-          <HiddenClearHistoryButton
+          <HiddenClearHistoryButtons
+            {...historyControls}
             busy={busy}
-            label={historyLabel}
-            onClick={() => {
-              if (!applyHiddenClearHistory()) {
-                (hiddenCountButton.current || searchInput.current)?.focus({ preventScroll: true });
-              }
+            t={t}
+            onAction={(direction) => {
+              if (!applyHiddenClearHistory(direction)) searchInput.current?.focus({ preventScroll: true });
             }}
           />
         </div>
@@ -784,7 +797,7 @@ export default function RecoveryTransactionChanges({
           busy={busy}
           onSelect={onSelect}
           onClear={clearHiddenSelection}
-          historyLabel={historyLabel}
+          historyControls={historyControls}
           onHistoryAction={applyHiddenClearHistory}
           onReturn={returnToResults}
         />
