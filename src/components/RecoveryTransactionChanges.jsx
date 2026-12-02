@@ -247,9 +247,15 @@ function HiddenTransactionReview({ changes, hiddenIds, busy, onSelect, onReturn,
   }, [changes, hiddenIds]);
   const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
   const start = currentPage * PAGE_SIZE;
+  const pageRows = rows.slice(start, start + PAGE_SIZE);
   useEffect(() => {
     returnButton.current?.focus();
   }, []);
+  const clearHidden = (ids) => {
+    if (ids.length === rows.length) returnButton.current?.focus({ preventScroll: true });
+    setExpandedId(null);
+    onSelect(ids, false);
+  };
 
   return (
     <section
@@ -273,9 +279,27 @@ function HiddenTransactionReview({ changes, hiddenIds, busy, onSelect, onReturn,
           setExpandedId(null);
         }}
       />
+      <div className="recovery-transaction-controls">
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || !pageRows.length}
+          onClick={() => clearHidden(pageRows.map(({ id }) => id))}
+        >
+          {t('取消本页勾选')}
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={busy || !hiddenIds.size}
+          onClick={() => clearHidden([...hiddenIds])}
+        >
+          {t('取消全部隐藏勾选')}
+        </button>
+      </div>
       {rows.length > 0 ? (
         <ul className="recovery-transaction-list">
-          {rows.slice(start, start + PAGE_SIZE).map(({ id, group, kind, row }) => (
+          {pageRows.map(({ id, group, kind, row }) => (
             <TransactionChangeRow
               {...details}
               key={id}
