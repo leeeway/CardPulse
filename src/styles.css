@@ -1059,6 +1059,29 @@ footer a {
 .recovery-amount-filters > .field {
   flex-basis: 120px;
 }
+.recovery-hidden-count {
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.recovery-hidden-selection {
+  margin: 8px 0;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.recovery-hidden-selection-header {
+  justify-content: space-between;
+  margin-top: 0;
+}
+.recovery-hidden-selection-header h4 {
+  margin: 0;
+}
 .recovery-transaction-list {
   list-style: none;
   margin: 0;

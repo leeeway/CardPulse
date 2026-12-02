@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
@@ -9,9 +9,9 @@ import { changedTransactionFields } from '../core/recovery-draft.js';
 const PAGE_SIZE = 25;
 const EMPTY_AMOUNT_FILTER = { currency: '', minimum: '', maximum: '' };
 const GROUPS = [
-  ['added', '新增交易 {count}'],
-  ['changed', '修改交易 {count}'],
-  ['removed', '删除交易 {count}'],
+  ['added', '新增交易 {count}', '新增'],
+  ['changed', '修改交易 {count}', '修改'],
+  ['removed', '删除交易 {count}', '删除'],
 ];
 const FIELDS = {
   __proto__: null,
@@ -152,6 +152,157 @@ function TransactionDetails({ before, after, savedStatements, draftStatements, l
   );
 }
 
+function TransactionChangeRow({
+  group,
+  row,
+  kind,
+  checked,
+  busy,
+  expanded,
+  onChange,
+  onToggle,
+  ...details
+}) {
+  const { t } = details;
+  const before = group === 'changed' ? row.before : group === 'removed' ? row : null;
+  const after = group === 'changed' ? row.after : group === 'added' ? row : null;
+  const transaction = after || before;
+  const day = transactionDate(transaction);
+  const previousDay = before && after ? transactionDate(before) : day;
+  return (
+    <li>
+      <div className="recovery-transaction-row">
+        <input
+          type="checkbox"
+          aria-label={t('恢复交易 {description}', { description: transaction.description })}
+          checked={checked}
+          disabled={busy}
+          onChange={onChange}
+        />
+        <button
+          type="button"
+          className="recovery-transaction-toggle"
+          aria-expanded={expanded}
+          onClick={onToggle}
+        >
+          <strong>{kind && `${t(kind)} · `}{transaction.description}</strong>
+          <span className="muted small">
+            {previousDay !== day ? `${previousDay} → ${day}` : day}
+            {' · '}{transaction.direction === 'credit' ? '−' : '+'}{transaction.amount} {transaction.currency}
+          </span>
+        </button>
+      </div>
+      {expanded && <TransactionDetails before={before} after={after} {...details} />}
+    </li>
+  );
+}
+
+function TransactionPagination({ label, page, total, onPageChange, t, children }) {
+  const pageCount = Math.ceil(total / PAGE_SIZE);
+  if (pageCount <= 1) return null;
+  return (
+    <nav className="recovery-transaction-controls" aria-label={label}>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={page === 0}
+        onClick={() => onPageChange(page - 1)}
+      >
+        {t('上一页')}
+      </button>
+      <span aria-live="polite">
+        {t('第 {start}–{end} 笔，共 {count} 笔', {
+          start: page * PAGE_SIZE + 1,
+          end: Math.min((page + 1) * PAGE_SIZE, total),
+          count: total,
+        })}
+      </span>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={page + 1 === pageCount}
+        onClick={() => onPageChange(page + 1)}
+      >
+        {t('下一页')}
+      </button>
+      {children}
+    </nav>
+  );
+}
+
+function HiddenTransactionReview({ changes, hiddenIds, busy, onSelect, onReturn, ...details }) {
+  const { t } = details;
+  const returnButton = useRef(null);
+  const [page, setPage] = useState(0);
+  const [expandedId, setExpandedId] = useState(null);
+  const rows = useMemo(() => {
+    const hiddenRows = [];
+    for (const [group, , kind] of GROUPS) {
+      for (const row of changes[group]) {
+        const id = transactionId(group, row);
+        if (hiddenIds.has(id)) hiddenRows.push({ id, group, kind, row });
+      }
+    }
+    return hiddenRows;
+  }, [changes, hiddenIds]);
+  const currentPage = Math.min(page, Math.max(0, Math.ceil(rows.length / PAGE_SIZE) - 1));
+  const start = currentPage * PAGE_SIZE;
+  useEffect(() => {
+    returnButton.current?.focus();
+  }, []);
+
+  return (
+    <section
+      id="recovery-hidden-selection"
+      className="recovery-hidden-selection"
+      aria-labelledby="recovery-hidden-selection-title"
+    >
+      <div className="recovery-transaction-controls recovery-hidden-selection-header">
+        <h4 id="recovery-hidden-selection-title">{t('筛选隐藏的已勾选交易')}</h4>
+        <button ref={returnButton} type="button" className="btn btn-secondary" onClick={onReturn}>
+          {t('返回筛选结果')}
+        </button>
+      </div>
+      <TransactionPagination
+        label={t('隐藏交易分页')}
+        total={rows.length}
+        page={currentPage}
+        t={t}
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          setExpandedId(null);
+        }}
+      />
+      {rows.length > 0 ? (
+        <ul className="recovery-transaction-list">
+          {rows.slice(start, start + PAGE_SIZE).map(({ id, group, kind, row }) => (
+            <TransactionChangeRow
+              {...details}
+              key={id}
+              group={group}
+              row={row}
+              kind={kind}
+              checked
+              busy={busy}
+              expanded={expandedId === id}
+              onToggle={() => setExpandedId(expandedId === id ? null : id)}
+              onChange={(event) => {
+                const item = event.currentTarget.closest('li');
+                const neighbor = item.nextElementSibling || item.previousElementSibling;
+                const nextControl = neighbor?.querySelector('input') || returnButton.current;
+                nextControl?.focus({ preventScroll: true });
+                onSelect([id], false);
+              }}
+            />
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">{t('当前没有筛选隐藏的已勾选交易。')}</p>
+      )}
+    </section>
+  );
+}
+
 function SelectionButtons({
   ids,
   selectedIds,
@@ -196,6 +347,8 @@ export default function RecoveryTransactionChanges({
 }) {
   const { locale, t } = details;
   const searchInput = useRef(null);
+  const hiddenCountButton = useRef(null);
+  const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -276,12 +429,12 @@ export default function RecoveryTransactionChanges({
       : [],
     [hasFilters, matchingGroups],
   );
-  const hiddenSelectedCount = useMemo(
-    () => hasFilters
-      ? selectedIds.size - matchingIds.reduce((count, id) => count + Number(selectedIds.has(id)), 0)
-      : 0,
-    [hasFilters, matchingIds, selectedIds],
-  );
+  const hiddenSelectedIds = useMemo(() => {
+    if (!hasFilters || !selectedIds.size) return new Set();
+    const ids = new Set(selectedIds);
+    for (const id of matchingIds) ids.delete(id);
+    return ids;
+  }, [hasFilters, matchingIds, selectedIds]);
   const rows = displayedGroups[group];
   const pageCount = Math.ceil(rows.length / PAGE_SIZE);
   const currentPage = Math.min(page, Math.max(0, pageCount - 1));
@@ -304,6 +457,10 @@ export default function RecoveryTransactionChanges({
     setAmountFilter((previous) => ({ ...previous, ...fields }));
     goTo(0);
   };
+  const returnToResults = () => {
+    setHiddenReviewOpen(false);
+    (hiddenCountButton.current || searchInput.current)?.focus();
+  };
   const resetFilters = () => {
     setSearch('');
     setFrom('');
@@ -312,6 +469,7 @@ export default function RecoveryTransactionChanges({
     setCard('');
     setAmountFilter(EMPTY_AMOUNT_FILTER);
     setSelectedOnly(false);
+    setHiddenReviewOpen(false);
     goTo(0);
     searchInput.current?.focus();
   };
@@ -525,10 +683,31 @@ export default function RecoveryTransactionChanges({
         })}
       </p>
       <div className="muted small" aria-live="polite" aria-atomic="true">
-        {hiddenSelectedCount > 0 && t('当前筛选隐藏了 {count} 笔已勾选交易，恢复时仍会包含这些交易。', {
-          count: hiddenSelectedCount,
-        })}
+        {hiddenSelectedIds.size > 0 && (
+          <button
+            ref={hiddenCountButton}
+            type="button"
+            className="recovery-hidden-count"
+            aria-expanded={hiddenReviewOpen}
+            aria-controls={hiddenReviewOpen ? 'recovery-hidden-selection' : undefined}
+            onClick={() => setHiddenReviewOpen(!hiddenReviewOpen)}
+          >
+            {t('当前筛选隐藏了 {count} 笔已勾选交易，恢复时仍会包含这些交易。', {
+              count: hiddenSelectedIds.size,
+            })}
+          </button>
+        )}
       </div>
+      {hiddenReviewOpen && (
+        <HiddenTransactionReview
+          {...details}
+          changes={changes}
+          hiddenIds={hiddenSelectedIds}
+          busy={busy}
+          onSelect={onSelect}
+          onReturn={returnToResults}
+        />
+      )}
       {(hasFilters || selectedOnly || search || minimum || maximum) && (
         <div className="recovery-transaction-controls">
           {hasFilters && resultCount > 0 && (
@@ -587,76 +766,39 @@ export default function RecoveryTransactionChanges({
           />
         </div>
       )}
-      {pageCount > 1 && (
-        <nav className="recovery-transaction-controls" aria-label={t('草稿交易分页')}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={currentPage === 0}
-            onClick={() => goTo(currentPage - 1)}
-          >
-            {t('上一页')}
-          </button>
-          <span aria-live="polite">
-            {t('第 {start}–{end} 笔，共 {count} 笔', {
-              start: start + 1,
-              end: Math.min(start + PAGE_SIZE, rows.length),
-              count: rows.length,
-            })}
-          </span>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={currentPage + 1 === pageCount}
-            onClick={() => goTo(currentPage + 1)}
-          >
-            {t('下一页')}
-          </button>
-          <SelectionButtons
-            {...selection}
-            ids={groupIds.slice(start, start + PAGE_SIZE)}
-            selectLabel={t('全选本页')}
-            clearLabel={t('取消本页选择')}
-          />
-        </nav>
-      )}
+      <TransactionPagination
+        label={t('草稿交易分页')}
+        page={currentPage}
+        total={rows.length}
+        onPageChange={goTo}
+        t={t}
+      >
+        <SelectionButtons
+          {...selection}
+          ids={groupIds.slice(start, start + PAGE_SIZE)}
+          selectLabel={t('全选本页')}
+          clearLabel={t('取消本页选择')}
+        />
+      </TransactionPagination>
       {rows.length === 0 && !hasFilters && (
         <p className="muted small">{t('本组暂无已勾选交易。')}</p>
       )}
       {rows.length > 0 && (
         <ul className="recovery-transaction-list">
           {visibleRows.map((row) => {
-            const before = group === 'changed' ? row.before : group === 'removed' ? row : null;
-            const after = group === 'changed' ? row.after : group === 'added' ? row : null;
-            const tx = after || before;
-            const expanded = expandedId === tx.id;
-            const day = transactionDate(tx);
-            const previousDay = before && after ? transactionDate(before) : day;
+            const id = transactionId(group, row);
             return (
-              <li key={tx.id}>
-                <div className="recovery-transaction-row">
-                  <input
-                    type="checkbox"
-                    aria-label={t('恢复交易 {description}', { description: tx.description })}
-                    checked={selectedIds.has(tx.id)}
-                    disabled={busy}
-                    onChange={(event) => onSelect([tx.id], event.target.checked)}
-                  />
-                  <button
-                    type="button"
-                    className="recovery-transaction-toggle"
-                    aria-expanded={expanded}
-                    onClick={() => setExpandedId(expanded ? null : tx.id)}
-                  >
-                    <strong>{tx.description}</strong>
-                    <span className="muted small">
-                    {previousDay !== day ? `${previousDay} → ${day}` : day}
-                    {' · '}{tx.direction === 'credit' ? '−' : '+'}{tx.amount} {tx.currency}
-                    </span>
-                  </button>
-                </div>
-                {expanded && <TransactionDetails before={before} after={after} {...details} />}
-              </li>
+              <TransactionChangeRow
+                {...details}
+                key={id}
+                group={group}
+                row={row}
+                checked={selectedIds.has(id)}
+                busy={busy}
+                expanded={expandedId === id}
+                onChange={(event) => onSelect([id], event.target.checked)}
+                onToggle={() => setExpandedId(expandedId === id ? null : id)}
+              />
             );
           })}
         </ul>
