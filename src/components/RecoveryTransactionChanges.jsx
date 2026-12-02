@@ -230,16 +230,16 @@ function TransactionPagination({ label, page, total, onPageChange, t, children }
   );
 }
 
-function UndoHiddenClearButton({ busy, onUndo, t }) {
+function HiddenClearHistoryButton({ busy, label, onClick }) {
   return (
-    <button type="button" className="btn btn-secondary" disabled={busy} onClick={onUndo}>
-      {t('撤销上次取消勾选')}
+    <button type="button" className="btn btn-secondary" disabled={busy} onClick={onClick}>
+      {label}
     </button>
   );
 }
 
 function HiddenTransactionReview({
-  changes, hiddenIds, busy, onSelect, onClear, onUndo, onReturn, ...details
+  changes, hiddenIds, busy, onSelect, onClear, historyLabel, onHistoryAction, onReturn, ...details
 }) {
   const { t } = details;
   const returnButton = useRef(null);
@@ -306,14 +306,13 @@ function HiddenTransactionReview({
         >
           {t('取消全部隐藏勾选')}
         </button>
-        {onUndo && (
-          <UndoHiddenClearButton
+        {historyLabel && (
+          <HiddenClearHistoryButton
             busy={busy}
-            t={t}
-            onUndo={() => {
+            label={historyLabel}
+            onClick={() => {
               setPage(currentPage);
-              returnButton.current?.focus({ preventScroll: true });
-              onUndo();
+              if (!onHistoryAction()) returnButton.current?.focus({ preventScroll: true });
             }}
           />
         )}
@@ -394,7 +393,7 @@ export default function RecoveryTransactionChanges({
   const searchInput = useRef(null);
   const hiddenCountButton = useRef(null);
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
-  const [lastHiddenClear, setLastHiddenClear] = useState(null);
+  const [hiddenClearHistory, setHiddenClearHistory] = useState(null);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -508,14 +507,24 @@ export default function RecoveryTransactionChanges({
     (hiddenCountButton.current || searchInput.current)?.focus();
   };
   const clearHiddenSelection = (ids) => {
-    setLastHiddenClear(ids);
+    setHiddenClearHistory({ ids, restore: true });
     onSelect(ids, false);
   };
-  const undoHiddenClear = () => {
+  const historyLabel = hiddenClearHistory &&
+    t(hiddenClearHistory.restore ? '撤销上次取消勾选' : '重做上次取消勾选');
+  const applyHiddenClearHistory = () => {
+    const { ids, restore } = hiddenClearHistory;
+    // Carry only the changes made here into the next undo or redo.
+    const affectedIds = ids.filter((id) => selectedIds.has(id) !== restore);
+    if (!affectedIds.length) {
+      setHiddenClearHistory(null);
+      return false;
+    }
     setActiveGroup(group);
     setPage(currentPage);
-    onSelect(lastHiddenClear, true);
-    setLastHiddenClear(null);
+    onSelect(affectedIds, restore);
+    setHiddenClearHistory({ ids: affectedIds, restore: !restore });
+    return true;
   };
   const resetFilters = () => {
     setSearch('');
@@ -754,14 +763,15 @@ export default function RecoveryTransactionChanges({
           </button>
         )}
       </div>
-      {!hiddenReviewOpen && lastHiddenClear && (
+      {!hiddenReviewOpen && historyLabel && (
         <div className="recovery-transaction-controls">
-          <UndoHiddenClearButton
+          <HiddenClearHistoryButton
             busy={busy}
-            t={t}
-            onUndo={() => {
-              (hiddenCountButton.current || searchInput.current)?.focus({ preventScroll: true });
-              undoHiddenClear();
+            label={historyLabel}
+            onClick={() => {
+              if (!applyHiddenClearHistory()) {
+                (hiddenCountButton.current || searchInput.current)?.focus({ preventScroll: true });
+              }
             }}
           />
         </div>
@@ -774,7 +784,8 @@ export default function RecoveryTransactionChanges({
           busy={busy}
           onSelect={onSelect}
           onClear={clearHiddenSelection}
-          onUndo={lastHiddenClear ? undoHiddenClear : undefined}
+          historyLabel={historyLabel}
+          onHistoryAction={applyHiddenClearHistory}
           onReturn={returnToResults}
         />
       )}
