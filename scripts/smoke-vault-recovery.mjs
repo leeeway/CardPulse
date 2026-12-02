@@ -457,7 +457,7 @@ try {
   const selectResults = changes.getByRole('button', { name: '全选筛选结果', exact: true });
   const clearResults = changes.getByRole('button', { name: '取消筛选结果的勾选', exact: true });
   const resetFilters = changes.getByRole('button', { name: '重置预览筛选', exact: true });
-  const hiddenSelected = (count) => changes.getByRole('button', {
+  const hiddenSelected = (count) => preview().getByRole('button', {
     name: `当前筛选隐藏了 ${count} 笔已勾选交易，恢复时仍会包含这些交易。`,
     exact: true,
   });
@@ -465,6 +465,7 @@ try {
   const returnToResults = hiddenReview.getByRole('button', { name: '返回筛选结果', exact: true });
   const clearHiddenPage = hiddenReview.getByRole('button', { name: '取消本页勾选', exact: true });
   const clearAllHidden = hiddenReview.getByRole('button', { name: '取消全部隐藏勾选', exact: true });
+  const undoHiddenClear = () => preview().getByRole('button', { name: '撤销上次取消勾选', exact: true });
   const hiddenChoice = (description) => hiddenReview.getByRole('checkbox', {
     name: `恢复交易 ${description}`, exact: true,
   });
@@ -478,6 +479,7 @@ try {
   await hiddenChoice('SYNTHETIC KEEP ORIGINAL CLASSIFICATION').click();
   await expect(hiddenReview).toContainText('当前没有筛选隐藏的已勾选交易。');
   await expect(pending()).toHaveText('待恢复 0 笔交易');
+  await expect(undoHiddenClear()).toHaveCount(0);
   await returnToResults.click();
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('transaction');
@@ -503,8 +505,14 @@ try {
   await expect(hiddenSelected(1)).toHaveCount(0);
   await expect(pager).toContainText('第 26–26 笔，共 26 笔');
   await expect(choose(lastAdded)).toBeChecked();
+  await undoHiddenClear().click();
+  await expect(undoHiddenClear()).toHaveCount(0);
+  await expect(hiddenSelected(1)).toBeVisible();
+  await expect(pending()).toHaveText('待恢复 30 笔交易');
+  await expect(search).toHaveValue('transaction');
+  await expect(pager).toContainText('第 26–26 笔，共 26 笔');
+  await expect(choose(lastAdded)).toBeChecked();
   await resetFilters.click();
-  await button('选中全部交易').click();
   await search.fill('no matching transaction description');
   await hiddenSelected(30).click();
   const hiddenPager = hiddenReview.getByRole('navigation', { name: '隐藏交易分页' });
@@ -526,23 +534,40 @@ try {
   await expect(pending()).toHaveText('待恢复 26 笔交易');
   await expect(hiddenPager).toHaveCount(0);
   await expect(hiddenChoice(firstAdded)).toBeChecked();
-  await returnToResults.click();
-  await expect(search).toHaveValue('transaction 26');
-  await expect(choose(lastAdded)).toBeChecked();
-
-  await resetFilters.click();
-  await button('选中全部交易').click();
-  await search.fill('transaction 26');
-  await hiddenSelected(29).click();
+  await hiddenReview.getByRole('button', { name: '撤销上次取消勾选', exact: true }).click();
+  await expect(hiddenSelected(28)).toBeVisible();
+  await expect(pending()).toHaveText('待恢复 29 笔交易');
+  await expect(hiddenPager).toContainText('第 1–25 笔，共 28 笔');
   await hiddenPager.getByRole('button', { name: '下一页' }).click();
+  await expect(hiddenChoice('SYNTHETIC BACKUP TRANSACTION')).toBeChecked();
+  await expect(hiddenChoice('SYNTHETIC REMOVED TRANSACTION')).toBeChecked();
+  await expect(hiddenChoice('SYNTHETIC KEPT TRANSACTION')).toHaveCount(0);
+
+  // Undo the latest clear only, even after returning and changing the filter.
+  await clearHiddenPage.click();
   await clearAllHidden.click();
   await expect(hiddenReview.getByRole('checkbox')).toHaveCount(0);
-  await expect(hiddenSelected(29)).toHaveCount(0);
+  await expect(hiddenSelected(25)).toHaveCount(0);
   await expect(pending()).toHaveText('待恢复 1 笔交易');
   await expect(clearAllHidden).toBeDisabled();
   await returnToResults.click();
   await expect(search).toHaveValue('transaction 26');
   await expect(choose(lastAdded)).toBeChecked();
+  await choose(lastAdded).uncheck();
+  await search.fill('synthetic draft transaction');
+  await nextPage.click();
+  await expect(pending()).toHaveText('待恢复 0 笔交易');
+  await undoHiddenClear().click();
+  await expect(undoHiddenClear()).toHaveCount(0);
+  await expect(pending()).toHaveText('待恢复 25 笔交易');
+  await expect(search).toHaveValue('synthetic draft transaction');
+  await expect(pager).toContainText('第 26–26 笔，共 26 笔');
+  await expect(choose(lastAdded)).not.toBeChecked();
+  await previousPage.click();
+  await expect(choose(firstAdded)).toBeChecked();
+  await search.fill('transaction 26');
+  await expect(hiddenSelected(25)).toBeVisible();
+  await expect(pending()).toHaveText('待恢复 25 笔交易');
   await resetFilters.click();
   await button('选中全部交易').click();
   await search.fill('transaction');
@@ -912,7 +937,16 @@ try {
   page = await app.firstWindow();
   await unlock(nextPassword);
   await expect(preview()).toContainText('参考汇率 未设置 → 0.98');
+  await expect(undoHiddenClear()).toHaveCount(0);
   await choose('SYNTHETIC BACKUP TRANSACTION').check();
+  await preview().getByRole('searchbox', { name: '按商户与描述搜索', exact: true })
+    .fill('no matching transaction description');
+  await hiddenSelected(1).click();
+  await button('取消全部隐藏勾选').click();
+  await expect(pending()).toHaveText('待恢复 0 笔交易');
+  await undoHiddenClear().click();
+  await expect(hiddenSelected(1)).toBeVisible();
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
   await button('恢复草稿').click();
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await submitSave(nextPassword);

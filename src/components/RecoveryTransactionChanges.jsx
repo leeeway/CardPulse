@@ -230,7 +230,17 @@ function TransactionPagination({ label, page, total, onPageChange, t, children }
   );
 }
 
-function HiddenTransactionReview({ changes, hiddenIds, busy, onSelect, onReturn, ...details }) {
+function UndoHiddenClearButton({ busy, onUndo, t }) {
+  return (
+    <button type="button" className="btn btn-secondary" disabled={busy} onClick={onUndo}>
+      {t('撤销上次取消勾选')}
+    </button>
+  );
+}
+
+function HiddenTransactionReview({
+  changes, hiddenIds, busy, onSelect, onClear, onUndo, onReturn, ...details
+}) {
   const { t } = details;
   const returnButton = useRef(null);
   const [page, setPage] = useState(0);
@@ -254,7 +264,7 @@ function HiddenTransactionReview({ changes, hiddenIds, busy, onSelect, onReturn,
   const clearHidden = (ids) => {
     if (ids.length === rows.length) returnButton.current?.focus({ preventScroll: true });
     setExpandedId(null);
-    onSelect(ids, false);
+    onClear(ids);
   };
 
   return (
@@ -296,6 +306,17 @@ function HiddenTransactionReview({ changes, hiddenIds, busy, onSelect, onReturn,
         >
           {t('取消全部隐藏勾选')}
         </button>
+        {onUndo && (
+          <UndoHiddenClearButton
+            busy={busy}
+            t={t}
+            onUndo={() => {
+              setPage(currentPage);
+              returnButton.current?.focus({ preventScroll: true });
+              onUndo();
+            }}
+          />
+        )}
       </div>
       {rows.length > 0 ? (
         <ul className="recovery-transaction-list">
@@ -373,6 +394,7 @@ export default function RecoveryTransactionChanges({
   const searchInput = useRef(null);
   const hiddenCountButton = useRef(null);
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
+  const [lastHiddenClear, setLastHiddenClear] = useState(null);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -484,6 +506,16 @@ export default function RecoveryTransactionChanges({
   const returnToResults = () => {
     setHiddenReviewOpen(false);
     (hiddenCountButton.current || searchInput.current)?.focus();
+  };
+  const clearHiddenSelection = (ids) => {
+    setLastHiddenClear(ids);
+    onSelect(ids, false);
+  };
+  const undoHiddenClear = () => {
+    setActiveGroup(group);
+    setPage(currentPage);
+    onSelect(lastHiddenClear, true);
+    setLastHiddenClear(null);
   };
   const resetFilters = () => {
     setSearch('');
@@ -722,6 +754,18 @@ export default function RecoveryTransactionChanges({
           </button>
         )}
       </div>
+      {!hiddenReviewOpen && lastHiddenClear && (
+        <div className="recovery-transaction-controls">
+          <UndoHiddenClearButton
+            busy={busy}
+            t={t}
+            onUndo={() => {
+              (hiddenCountButton.current || searchInput.current)?.focus({ preventScroll: true });
+              undoHiddenClear();
+            }}
+          />
+        </div>
+      )}
       {hiddenReviewOpen && (
         <HiddenTransactionReview
           {...details}
@@ -729,6 +773,8 @@ export default function RecoveryTransactionChanges({
           hiddenIds={hiddenSelectedIds}
           busy={busy}
           onSelect={onSelect}
+          onClear={clearHiddenSelection}
+          onUndo={lastHiddenClear ? undoHiddenClear : undefined}
           onReturn={returnToResults}
         />
       )}
