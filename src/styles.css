@@ -1082,6 +1082,37 @@ footer a {
 .recovery-hidden-selection-header h4 {
   margin: 0;
 }
+.recovery-hidden-history {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.recovery-hidden-history > summary {
+  cursor: pointer;
+}
+.recovery-hidden-history-count {
+  margin-inline-start: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-hidden-history-lists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+.recovery-hidden-history-lists > div {
+  flex: 1 1 160px;
+}
+.recovery-hidden-history-lists h5 {
+  margin: 0;
+  font-size: inherit;
+}
+.recovery-hidden-history-lists ol {
+  margin: 4px 0 0;
+  padding-inline-start: 1.5em;
+}
 .recovery-transaction-list {
   list-style: none;
   margin: 0;

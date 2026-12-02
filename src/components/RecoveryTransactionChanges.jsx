@@ -8,6 +8,10 @@ import { changedTransactionFields } from '../core/recovery-draft.js';
 
 const PAGE_SIZE = 25;
 const EMPTY_AMOUNT_FILTER = { currency: '', minimum: '', maximum: '' };
+const HIDDEN_CLEAR_LABELS = {
+  page: '取消本页勾选',
+  all: '取消全部隐藏勾选',
+};
 const GROUPS = [
   ['added', '新增交易 {count}', '新增'],
   ['changed', '修改交易 {count}', '修改'],
@@ -249,8 +253,47 @@ function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   );
 }
 
+function HiddenClearHistory({ history: { undo, redo }, open, onOpenChange, t }) {
+  return (
+    <details
+      className="recovery-hidden-history"
+      open={open}
+      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+    >
+      <summary>
+        <strong>{t('批量取消历史')}</strong>
+        <span className="muted recovery-hidden-history-count" aria-live="polite" aria-atomic="true">
+          {t('可撤销 {undo} 批 · 可重做 {redo} 批', { undo: undo.length, redo: redo.length })}
+        </span>
+      </summary>
+      {undo.length || redo.length ? (
+        <div className="recovery-hidden-history-lists">
+          {[['可撤销', undo], ['可重做', redo]].map(([label, batches]) => batches.length > 0 && (
+            <div key={label}>
+              <h5>{t(label)}</h5>
+              <ol aria-label={t(label)}>
+                {batches.slice().reverse().map(({ id, scope, ids }) => (
+                  <li key={id}>
+                    {t('{operation} · {count} 笔', {
+                      operation: t(HIDDEN_CLEAR_LABELS[scope]),
+                      count: ids.length,
+                    })}
+                  </li>
+                ))}
+              </ol>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="muted small">{t('暂无批量取消记录。')}</p>
+      )}
+    </details>
+  );
+}
+
 function HiddenTransactionReview({
-  changes, hiddenIds, busy, onSelect, onClear, historyControls, onHistoryAction, onReturn, ...details
+  changes, hiddenIds, busy, onSelect, onClear, historyControls, historyDetails,
+  onHistoryAction, onReturn, ...details
 }) {
   const { t } = details;
   const returnButton = useRef(null);
@@ -272,10 +315,10 @@ function HiddenTransactionReview({
   useEffect(() => {
     returnButton.current?.focus();
   }, []);
-  const clearHidden = (ids) => {
+  const clearHidden = (scope, ids) => {
     if (ids.length === rows.length) returnButton.current?.focus({ preventScroll: true });
     setExpandedId(null);
-    onClear(ids);
+    onClear(scope, ids);
   };
 
   return (
@@ -305,17 +348,17 @@ function HiddenTransactionReview({
           type="button"
           className="btn btn-secondary"
           disabled={busy || !pageRows.length}
-          onClick={() => clearHidden(pageRows.map(({ id }) => id))}
+          onClick={() => clearHidden('page', pageRows.map(({ id }) => id))}
         >
-          {t('取消本页勾选')}
+          {t(HIDDEN_CLEAR_LABELS.page)}
         </button>
         <button
           type="button"
           className="btn btn-secondary"
           disabled={busy || !hiddenIds.size}
-          onClick={() => clearHidden([...hiddenIds])}
+          onClick={() => clearHidden('all', [...hiddenIds])}
         >
-          {t('取消全部隐藏勾选')}
+          {t(HIDDEN_CLEAR_LABELS.all)}
         </button>
         <HiddenClearHistoryButtons
           {...historyControls}
@@ -327,6 +370,7 @@ function HiddenTransactionReview({
           }}
         />
       </div>
+      {historyDetails}
       {rows.length > 0 ? (
         <ul className="recovery-transaction-list">
           {pageRows.map(({ id, group, kind, row }) => (
@@ -402,8 +446,10 @@ export default function RecoveryTransactionChanges({
   const { locale, t } = details;
   const searchInput = useRef(null);
   const hiddenCountButton = useRef(null);
+  const nextHiddenClearId = useRef(0);
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
   const [hiddenClearHistory, setHiddenClearHistory] = useState({ undo: [], redo: [] });
+  const [hiddenHistoryOpen, setHiddenHistoryOpen] = useState(false);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -516,8 +562,9 @@ export default function RecoveryTransactionChanges({
     setHiddenReviewOpen(false);
     (hiddenCountButton.current || searchInput.current)?.focus();
   };
-  const clearHiddenSelection = (ids) => {
-    setHiddenClearHistory(({ undo }) => ({ undo: [...undo, ids], redo: [] }));
+  const clearHiddenSelection = (scope, ids) => {
+    const batch = { id: nextHiddenClearId.current++, scope, ids };
+    setHiddenClearHistory(({ undo }) => ({ undo: [...undo, batch], redo: [] }));
     onSelect(ids, false);
   };
   const historyControls = {
@@ -528,11 +575,12 @@ export default function RecoveryTransactionChanges({
     const restore = direction === 'undo';
     const opposite = restore ? 'redo' : 'undo';
     const entries = hiddenClearHistory[direction];
+    const batch = entries.at(-1);
     // Carry only the changes made here into the next undo or redo.
-    const affectedIds = entries.at(-1).filter((id) => selectedIds.has(id) !== restore);
+    const affectedIds = batch.ids.filter((id) => selectedIds.has(id) !== restore);
     const nextHistory = { ...hiddenClearHistory, [direction]: entries.slice(0, -1) };
     if (affectedIds.length) {
-      nextHistory[opposite] = [...nextHistory[opposite], affectedIds];
+      nextHistory[opposite] = [...nextHistory[opposite], { ...batch, ids: affectedIds }];
       setActiveGroup(group);
       setPage(currentPage);
       onSelect(affectedIds, restore);
@@ -562,6 +610,14 @@ export default function RecoveryTransactionChanges({
       if (selectedGroup) setActiveGroup(selectedGroup[0]);
     }
   };
+  const historyDetails = (
+    <HiddenClearHistory
+      history={hiddenClearHistory}
+      open={hiddenHistoryOpen}
+      onOpenChange={setHiddenHistoryOpen}
+      t={t}
+    />
+  );
   return (
     <section className="recovery-transactions" aria-labelledby="recovery-transactions-title">
       <h3 id="recovery-transactions-title">{t('逐笔交易变更')}</h3>
@@ -789,6 +845,8 @@ export default function RecoveryTransactionChanges({
           />
         </div>
       )}
+      {!hiddenReviewOpen && (hiddenHistoryOpen || historyControls.canUndo || historyControls.canRedo) &&
+        historyDetails}
       {hiddenReviewOpen && (
         <HiddenTransactionReview
           {...details}
@@ -798,6 +856,7 @@ export default function RecoveryTransactionChanges({
           onSelect={onSelect}
           onClear={clearHiddenSelection}
           historyControls={historyControls}
+          historyDetails={historyDetails}
           onHistoryAction={applyHiddenClearHistory}
           onReturn={returnToResults}
         />
