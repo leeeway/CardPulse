@@ -48,6 +48,11 @@ function transactionDate(transaction) {
   return transaction.transactionDay || transaction.day;
 }
 
+function transactionAmount(transaction) {
+  const sign = transaction.direction === 'credit' ? '−' : '+';
+  return `${sign}${transaction.amount} ${transaction.currency}`;
+}
+
 function parseAmountBound(value) {
   if (!value.trim()) return null;
   try {
@@ -192,7 +197,7 @@ function TransactionChangeRow({
           <strong>{kind && `${t(kind)} · `}{transaction.description}</strong>
           <span className="muted small">
             {previousDay !== day ? `${previousDay} → ${day}` : day}
-            {' · '}{transaction.direction === 'credit' ? '−' : '+'}{transaction.amount} {transaction.currency}
+            {' · '}{transactionAmount(transaction)}
           </span>
         </button>
       </div>
@@ -253,41 +258,143 @@ function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   );
 }
 
-function HiddenClearHistory({ history: { undo, redo }, open, onOpenChange, t }) {
+function hiddenClearBatchLabel({ scope, ids }, t) {
+  return t('{operation} · {count} 笔', {
+    operation: t(HIDDEN_CLEAR_LABELS[scope]),
+    count: ids.length,
+  });
+}
+
+function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
+  const dialogRef = useRef(null);
+  const tableScroll = useRef(null);
+  const [page, setPage] = useState(0);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const transactions = useMemo(() => {
+    const ids = new Set(batch.ids);
+    return GROUPS.flatMap(([group]) => changes[group]
+      .filter((row) => ids.has(transactionId(group, row)))
+      .map((row) => group === 'changed' ? row.after : row));
+  }, [batch, changes]);
+  const start = page * PAGE_SIZE;
+  const close = () => {
+    dialogRef.current.close();
+    onClose();
+  };
   return (
-    <details
-      className="recovery-hidden-history"
-      open={open}
-      onToggle={(event) => onOpenChange(event.currentTarget.open)}
+    <dialog
+      ref={dialogRef}
+      className="modal-content vault-dialog recovery-history-batch"
+      aria-labelledby="recovery-history-batch-title"
+      aria-describedby="recovery-history-batch-summary"
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      }}
     >
-      <summary>
-        <strong>{t('批量取消历史')}</strong>
-        <span className="muted recovery-hidden-history-count" aria-live="polite" aria-atomic="true">
-          {t('可撤销 {undo} 批 · 可重做 {redo} 批', { undo: undo.length, redo: redo.length })}
-        </span>
-      </summary>
-      {undo.length || redo.length ? (
-        <div className="recovery-hidden-history-lists">
-          {[['可撤销', undo], ['可重做', redo]].map(([label, batches]) => batches.length > 0 && (
-            <div key={label}>
-              <h5>{t(label)}</h5>
-              <ol aria-label={t(label)}>
-                {batches.slice().reverse().map(({ id, scope, ids }) => (
-                  <li key={id}>
-                    {t('{operation} · {count} 笔', {
-                      operation: t(HIDDEN_CLEAR_LABELS[scope]),
-                      count: ids.length,
-                    })}
-                  </li>
-                ))}
-              </ol>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <p className="muted small">{t('暂无批量取消记录。')}</p>
+      <div className="modal-header">
+        <h2 id="recovery-history-batch-title">{t('批次交易明细')}</h2>
+        <button type="button" className="btn btn-secondary" onClick={close}>
+          {t('返回批量取消历史')}
+        </button>
+      </div>
+      <p id="recovery-history-batch-summary" className="muted small">{hiddenClearBatchLabel(batch, t)}</p>
+      <div className="recovery-draft-body" ref={tableScroll}>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">{t('商户与描述')}</th>
+              <th scope="col">{t('交易日期')}</th>
+              <th scope="col">{t('原币金额')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {transactions.slice(start, start + PAGE_SIZE).map((transaction) => {
+              const date = transactionDate(transaction);
+              return (
+                <tr key={transaction.id}>
+                  <td>{transaction.description}</td>
+                  <td><time dateTime={date}>{date}</time></td>
+                  <td className="amount">{transactionAmount(transaction)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <TransactionPagination
+        label={t('批次交易分页')}
+        page={page}
+        total={transactions.length}
+        t={t}
+        onPageChange={(nextPage) => {
+          setPage(nextPage);
+          tableScroll.current.scrollTop = 0;
+        }}
+      />
+    </dialog>
+  );
+}
+
+function HiddenClearHistory({ history: { undo, redo }, changes, open, onOpenChange, busy, t }) {
+  const [activeBatch, setActiveBatch] = useState(null);
+  return (
+    <>
+      <details
+        className="recovery-hidden-history"
+        open={open}
+        onToggle={(event) => onOpenChange(event.currentTarget.open)}
+      >
+        <summary>
+          <strong>{t('批量取消历史')}</strong>
+          <span className="muted recovery-hidden-history-count" aria-live="polite" aria-atomic="true">
+            {t('可撤销 {undo} 批 · 可重做 {redo} 批', { undo: undo.length, redo: redo.length })}
+          </span>
+        </summary>
+        {undo.length || redo.length ? (
+          <div className="recovery-hidden-history-lists">
+            {[['可撤销', undo], ['可重做', redo]].map(([label, batches]) => batches.length > 0 && (
+              <div key={label}>
+                <h5>{t(label)}</h5>
+                <ol aria-label={t(label)}>
+                  {batches.slice().reverse().map((batch) => (
+                    <li key={batch.id}>
+                      <button
+                        type="button"
+                        className="recovery-hidden-history-link"
+                        aria-haspopup="dialog"
+                        disabled={busy}
+                        onClick={(event) => {
+                          event.currentTarget.focus({ preventScroll: true });
+                          setActiveBatch(batch);
+                        }}
+                      >
+                        {hiddenClearBatchLabel(batch, t)}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted small">{t('暂无批量取消记录。')}</p>
+        )}
+      </details>
+      {activeBatch && (
+        <HiddenClearBatchDialog
+          batch={activeBatch}
+          changes={changes}
+          onClose={() => setActiveBatch(null)}
+          t={t}
+        />
       )}
-    </details>
+    </>
   );
 }
 
@@ -613,8 +720,10 @@ export default function RecoveryTransactionChanges({
   const historyDetails = (
     <HiddenClearHistory
       history={hiddenClearHistory}
+      changes={changes}
       open={hiddenHistoryOpen}
       onOpenChange={setHiddenHistoryOpen}
+      busy={busy}
       t={t}
     />
   );

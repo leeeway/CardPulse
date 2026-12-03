@@ -473,6 +473,13 @@ try {
   const batchHistory = () => preview().locator('details.recovery-hidden-history');
   const pageBatch = (count) => `取消本页勾选 · ${count} 笔`;
   const allBatch = (count) => `取消全部隐藏勾选 · ${count} 笔`;
+  const historyBatch = (name, batch) => batchHistory()
+    .getByRole('list', { name, exact: true }).getByRole('button', { name: batch, exact: true });
+  const batchDialog = page.getByRole('dialog', { name: '批次交易明细', exact: true });
+  const batchPager = batchDialog.getByRole('navigation', { name: '批次交易分页' });
+  const batchRow = (description, day, amount) => batchDialog
+    .getByRole('row', { name: `${description} ${day} ${amount}`, exact: true });
+  const backToHistory = batchDialog.getByRole('button', { name: '返回批量取消历史', exact: true });
   const expectBatchHistory = async (undo, redo) => {
     const history = batchHistory();
     await expect(history).toHaveJSProperty('open', true);
@@ -511,6 +518,34 @@ try {
   await expect(pending()).toHaveText('待恢复 30 笔交易');
   await expect(selectResults).toBeDisabled();
   await expect(choose('SYNTHETIC BACKUP TRANSACTION')).toBeChecked();
+
+  await search.fill('transaction 26');
+  await hiddenSelected(29).click();
+  await clearAllHidden.click();
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
+  const undoAllBatch = historyBatch('可撤销', allBatch(29));
+  await undoAllBatch.click();
+  await expect(batchDialog).toBeVisible();
+  await expect(batchDialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(batchDialog.getByRole('columnheader')).toHaveText(['商户与描述', '交易日期', '原币金额']);
+  await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
+  await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
+  await expect(batchRow('SYNTHETIC DRAFT TRANSACTION 2', previousDate, '+23.46 HKD')).toBeVisible();
+  await batchPager.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(batchPager).toContainText('第 26–29 笔，共 29 笔');
+  await expect(batchRow('SYNTHETIC BACKUP TRANSACTION', date, '+12.34 HKD')).toBeVisible();
+  await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
+  await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toHaveCount(0);
+  await backToHistory.click();
+  await expect(batchDialog).toHaveCount(0);
+  await expect(undoAllBatch).toBeFocused();
+  await expect(search).toHaveValue('transaction 26');
+  await expect(choose(lastAdded)).toBeChecked();
+  await expect(pending()).toHaveText('待恢复 1 笔交易');
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
+  await undoHiddenClear().click();
+  await returnToResults.click();
+  await search.fill('transaction');
   await button('新增交易 26').click();
   await nextPage.click();
   await expect(choose(lastAdded)).toBeChecked();
@@ -529,6 +564,14 @@ try {
   await undoHiddenClear().click();
   await expect(undoHiddenClear()).toHaveCount(0);
   await expectBatchHistory([], [pageBatch(1)]);
+  const redoPageBatch = historyBatch('可重做', pageBatch(1));
+  await redoPageBatch.click();
+  await expect(batchRow('SYNTHETIC KEEP ORIGINAL CLASSIFICATION', date, '+30.00 HKD')).toBeVisible();
+  await expect(batchPager).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(batchDialog).toHaveCount(0);
+  await expect(redoPageBatch).toBeFocused();
+  await expect(preview()).toBeVisible();
   await expect(hiddenSelected(1)).toBeVisible();
   await expect(pending()).toHaveText('待恢复 30 笔交易');
   await expect(search).toHaveValue('transaction');
@@ -602,6 +645,14 @@ try {
   await expect(undoHiddenClear()).toBeVisible();
   await expect(redoHiddenClear()).toBeVisible();
   await expectBatchHistory([pageBatch(3)], [allBatch(24)]);
+  await historyBatch('可重做', allBatch(24)).click();
+  await expect(batchDialog.getByRole('row')).toHaveCount(25);
+  await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toHaveCount(0);
+  await expect(batchRow('SYNTHETIC DRAFT TRANSACTION 2', previousDate, '+23.46 HKD')).toBeVisible();
+  await backToHistory.click();
+  await expect(pager).toContainText('第 26–26 笔，共 26 笔');
+  await expect(choose(lastAdded)).not.toBeChecked();
+  await expect(pending()).toHaveText('待恢复 25 笔交易');
   await undoHiddenClear().click();
   await expect(undoHiddenClear()).toHaveCount(0);
   await expectBatchHistory([], [pageBatch(3), allBatch(24)]);

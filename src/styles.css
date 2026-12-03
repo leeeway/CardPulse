@@ -1059,7 +1059,8 @@ footer a {
 .recovery-amount-filters > .field {
   flex-basis: 120px;
 }
-.recovery-hidden-count {
+.recovery-hidden-count,
+.recovery-hidden-history-link {
   padding: 4px 0;
   border: 0;
   background: transparent;
@@ -1112,6 +1113,40 @@ footer a {
 .recovery-hidden-history-lists ol {
   margin: 4px 0 0;
   padding-inline-start: 1.5em;
+}
+.modal-content.recovery-history-batch {
+  max-width: 620px;
+  max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 4vw, 26px);
+}
+.recovery-history-batch[open] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.recovery-history-batch .modal-header {
+  flex-wrap: wrap;
+}
+.recovery-history-batch table {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.recovery-history-batch :is(th, td) {
+  padding: 6px 8px;
+}
+.recovery-history-batch thead th {
+  position: sticky;
+  top: 0;
+}
+.recovery-history-batch td:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.recovery-history-batch td:nth-child(2) {
+  white-space: nowrap;
+}
+.recovery-history-batch nav {
+  flex-shrink: 0;
 }
 .recovery-transaction-list {
   list-style: none;
