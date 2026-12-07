@@ -1127,6 +1127,12 @@ footer a {
 .recovery-history-batch .modal-header {
   flex-wrap: wrap;
 }
+.recovery-history-batch .recovery-transaction-filters > .field {
+  margin: 0;
+}
+.recovery-history-batch p[aria-live]:not(:empty) {
+  margin-bottom: 8px;
+}
 .recovery-history-batch table {
   min-width: 0;
   font-variant-numeric: tabular-nums;

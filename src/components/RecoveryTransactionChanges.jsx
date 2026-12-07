@@ -239,6 +239,34 @@ function TransactionPagination({ label, page, total, onPageChange, t, children }
   );
 }
 
+function TransactionSearch({ inputRef, label, value, onChange, disabled, t }) {
+  return (
+    <div className="recovery-transaction-controls recovery-transaction-filters">
+      <label className="field">
+        <span>{label}</span>
+        <input
+          ref={inputRef}
+          type="search"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={disabled || !value}
+        onClick={() => {
+          onChange('');
+          inputRef.current.focus();
+        }}
+      >
+        {t('清空搜索')}
+      </button>
+    </div>
+  );
+}
+
 function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   return (
     <>
@@ -267,7 +295,9 @@ function hiddenClearBatchLabel({ scope, ids }, t) {
 
 function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
   const dialogRef = useRef(null);
+  const searchInput = useRef(null);
   const tableScroll = useRef(null);
+  const [search, setSearch] = useState('');
   const [page, setPage] = useState(0);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -280,7 +310,18 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
       .filter((row) => ids.has(transactionId(group, row)))
       .map((row) => group === 'changed' ? row.after : row));
   }, [batch, changes]);
+  const query = search.trim().toLowerCase();
+  const matches = useMemo(
+    () => query
+      ? transactions.filter(({ description }) => description.toLowerCase().includes(query))
+      : transactions,
+    [query, transactions],
+  );
   const start = page * PAGE_SIZE;
+  const goToPage = (nextPage) => {
+    setPage(nextPage);
+    tableScroll.current.scrollTop = 0;
+  };
   const close = () => {
     dialogRef.current.close();
     onClose();
@@ -304,38 +345,52 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
         </button>
       </div>
       <p id="recovery-history-batch-summary" className="muted small">{hiddenClearBatchLabel(batch, t)}</p>
+      <TransactionSearch
+        inputRef={searchInput}
+        label={t('在批次中搜索商户与描述')}
+        value={search}
+        onChange={(value) => {
+          setSearch(value);
+          goToPage(0);
+        }}
+        t={t}
+      />
+      <p className="muted small" aria-live="polite" aria-atomic="true">
+        {query && t('搜索结果 {count} 笔交易', { count: matches.length })}
+      </p>
       <div className="recovery-draft-body" ref={tableScroll}>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">{t('商户与描述')}</th>
-              <th scope="col">{t('交易日期')}</th>
-              <th scope="col">{t('原币金额')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {transactions.slice(start, start + PAGE_SIZE).map((transaction) => {
-              const date = transactionDate(transaction);
-              return (
-                <tr key={transaction.id}>
-                  <td>{transaction.description}</td>
-                  <td><time dateTime={date}>{date}</time></td>
-                  <td className="amount">{transactionAmount(transaction)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        {matches.length ? (
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t('商户与描述')}</th>
+                <th scope="col">{t('交易日期')}</th>
+                <th scope="col">{t('原币金额')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {matches.slice(start, start + PAGE_SIZE).map((transaction) => {
+                const date = transactionDate(transaction);
+                return (
+                  <tr key={transaction.id}>
+                    <td>{transaction.description}</td>
+                    <td><time dateTime={date}>{date}</time></td>
+                    <td className="amount">{transactionAmount(transaction)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted small">{t('未找到匹配的交易记录')}</p>
+        )}
       </div>
       <TransactionPagination
         label={t('批次交易分页')}
         page={page}
-        total={transactions.length}
+        total={matches.length}
         t={t}
-        onPageChange={(nextPage) => {
-          setPage(nextPage);
-          tableScroll.current.scrollTop = 0;
-        }}
+        onPageChange={goToPage}
       />
     </dialog>
   );
@@ -733,29 +788,14 @@ export default function RecoveryTransactionChanges({
       <p className="muted small">
         {t('确认后，草稿只保留勾选的交易变更。未勾选的交易沿用正式账本中的状态。')}
       </p>
-      <div className="recovery-transaction-controls recovery-transaction-filters">
-        <label className="field">
-          <span>{t('按商户与描述搜索')}</span>
-          <input
-            ref={searchInput}
-            type="search"
-            value={search}
-            disabled={busy}
-            onChange={(event) => updateSearch(event.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={busy || !search}
-          onClick={() => {
-            updateSearch('');
-            searchInput.current.focus();
-          }}
-        >
-          {t('清空搜索')}
-        </button>
-      </div>
+      <TransactionSearch
+        inputRef={searchInput}
+        label={t('按商户与描述搜索')}
+        value={search}
+        onChange={updateSearch}
+        disabled={busy}
+        t={t}
+      />
       <div
         className="recovery-transaction-controls recovery-transaction-filters"
         role="group"
