@@ -480,6 +480,10 @@ try {
   const nextBatchPage = batchPager.getByRole('button', { name: '下一页', exact: true });
   const batchSearch = batchDialog.getByRole('searchbox', { name: '在批次中搜索商户与描述' });
   const clearBatchSearch = batchDialog.getByRole('button', { name: '清空搜索', exact: true });
+  const batchFrom = batchDialog.getByLabel('交易起始日期', { exact: true });
+  const batchTo = batchDialog.getByLabel('交易截止日期', { exact: true });
+  const clearBatchDates = batchDialog.getByRole('button', { name: '清空日期筛选', exact: true });
+  const batchResults = batchDialog.locator('p[aria-live]');
   const batchRow = (description, day, amount) => batchDialog
     .getByRole('row', { name: `${description} ${day} ${amount}`, exact: true });
   const backToHistory = batchDialog.getByRole('button', { name: '返回批量取消历史', exact: true });
@@ -546,6 +550,39 @@ try {
   await expect(batchPager).toContainText('第 26–28 笔，共 28 笔');
   await expect(batchSearch).toHaveValue('  tRaNsAcTiOn  ');
   await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
+  await batchFrom.fill(previousDate);
+  await expect(batchResults).toHaveText('筛选结果 28 笔交易');
+  await expect(batchPager).toContainText('第 1–25 笔，共 28 笔');
+  await nextBatchPage.click();
+  await expect(batchPager).toContainText('第 26–28 笔，共 28 笔');
+  await expect(batchFrom).toHaveValue(previousDate);
+  await clearBatchDates.click();
+  await expect(batchFrom).toHaveValue('');
+  await expect(batchPager).toContainText('第 1–25 笔，共 28 笔');
+  await expect(batchSearch).toHaveValue('  tRaNsAcTiOn  ');
+
+  await batchTo.fill(previousDate);
+  await expect(batchResults).toHaveText('筛选结果 25 笔交易');
+  await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
+  await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toHaveCount(0);
+  await batchFrom.fill(date);
+  await expect(batchDialog.getByRole('alert')).toHaveText('起始日期不能晚于结束日期');
+  await expect(batchFrom).toHaveAttribute('aria-invalid', 'true');
+  await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await batchTo.fill(date);
+  await expect(batchDialog.getByRole('alert')).toHaveCount(0);
+  await expect(batchResults).toHaveText('筛选结果 3 笔交易');
+  await expect(batchRow('SYNTHETIC BACKUP TRANSACTION', date, '+12.34 HKD')).toBeVisible();
+  await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
+  await clearBatchSearch.click();
+  await expect(batchFrom).toHaveValue(date);
+  await expect(batchTo).toHaveValue(date);
+  await expect(batchResults).toHaveText('筛选结果 4 笔交易');
+  await clearBatchDates.click();
+  await expect(batchTo).toHaveValue('');
+  await expect(batchResults).toHaveText('29 笔交易');
+  await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
+
   await batchSearch.fill('draft transaction 26');
   await expect(batchDialog.getByText('搜索结果 0 笔交易', { exact: true })).toBeVisible();
   await expect(batchDialog.getByText('未找到匹配的交易记录', { exact: true })).toBeVisible();
@@ -572,6 +609,8 @@ try {
   await undoHiddenClear().click();
   await returnToResults.click();
   await search.fill('transaction');
+  await dateFrom.fill(previousDate);
+  await dateTo.fill(date);
   await button('新增交易 26').click();
   await nextPage.click();
   await expect(choose(lastAdded)).toBeChecked();
@@ -596,6 +635,10 @@ try {
   await expect(batchPager).toHaveCount(0);
   await batchSearch.fill('original');
   await expect(batchDialog.getByText('搜索结果 1 笔交易', { exact: true })).toBeVisible();
+  await batchTo.fill(previousDate);
+  await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await batchTo.fill(date);
+  await expect(batchResults).toHaveText('筛选结果 1 笔交易');
   await backToHistory.focus();
   await page.keyboard.press('Escape');
   await expect(batchDialog).toHaveCount(0);
@@ -604,6 +647,8 @@ try {
   await expect(hiddenSelected(1)).toBeVisible();
   await expect(pending()).toHaveText('待恢复 30 笔交易');
   await expect(search).toHaveValue('transaction');
+  await expect(dateFrom).toHaveValue(previousDate);
+  await expect(dateTo).toHaveValue(date);
   await expect(pager).toContainText('第 26–26 笔，共 26 笔');
   await expect(choose(lastAdded)).toBeChecked();
   await redoHiddenClear().click();

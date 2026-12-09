@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
@@ -46,6 +46,18 @@ function transactionId(group, row) {
 
 function transactionDate(transaction) {
   return transaction.transactionDay || transaction.day;
+}
+
+function isInTransactionDateRange(transaction, from, to) {
+  const date = transactionDate(transaction);
+  return (!from || date >= from) && (!to || date <= to);
+}
+
+function transactionDateRangeError(from, to) {
+  if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) {
+    return '日期须为有效的 YYYY-MM-DD';
+  }
+  return from && to && from > to ? '起始日期不能晚于结束日期' : '';
 }
 
 function transactionAmount(transaction) {
@@ -267,6 +279,54 @@ function TransactionSearch({ inputRef, label, value, onChange, disabled, t }) {
   );
 }
 
+function TransactionDateRange({ from, to, error, onChange, disabled, t }) {
+  const errorId = useId();
+  return (
+    <>
+      <div
+        className="recovery-transaction-controls recovery-transaction-filters"
+        role="group"
+        aria-label={t('按交易日期筛选')}
+      >
+        <label className="field">
+          <span>{t('交易起始日期')}</span>
+          <input
+            type="date"
+            value={from}
+            max={to || undefined}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => onChange(event.target.value, to)}
+          />
+        </label>
+        <label className="field">
+          <span>{t('交易截止日期')}</span>
+          <input
+            type="date"
+            value={to}
+            min={from || undefined}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => onChange(from, event.target.value)}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={disabled || (!from && !to)}
+          onClick={() => onChange('', '')}
+        >
+          {t('清空日期筛选')}
+        </button>
+      </div>
+      <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
+      {error && <p className="error" id={errorId} role="alert">{t(error)}</p>}
+    </>
+  );
+}
+
 function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   return (
     <>
@@ -298,6 +358,8 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
   const searchInput = useRef(null);
   const tableScroll = useRef(null);
   const [search, setSearch] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [page, setPage] = useState(0);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -311,12 +373,18 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
       .map((row) => group === 'changed' ? row.after : row));
   }, [batch, changes]);
   const query = search.trim().toLowerCase();
-  const matches = useMemo(
-    () => query
-      ? transactions.filter(({ description }) => description.toLowerCase().includes(query))
-      : transactions,
-    [query, transactions],
-  );
+  const dateError = transactionDateRangeError(from, to);
+  const hasDateFilter = Boolean(from || to);
+  const matches = useMemo(() => {
+    if (dateError) return [];
+    if (!query && !hasDateFilter) return transactions;
+    return transactions.filter((transaction) =>
+      isInTransactionDateRange(transaction, from, to) &&
+      (!query || transaction.description.toLowerCase().includes(query)),
+    );
+  }, [dateError, from, to, hasDateFilter, query, transactions]);
+  const resultsLabel = hasDateFilter ? '筛选结果 {count} 笔交易' :
+    query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * PAGE_SIZE;
   const goToPage = (nextPage) => {
     setPage(nextPage);
@@ -355,8 +423,19 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
         }}
         t={t}
       />
+      <TransactionDateRange
+        from={from}
+        to={to}
+        error={dateError}
+        onChange={(nextFrom, nextTo) => {
+          setFrom(nextFrom);
+          setTo(nextTo);
+          goToPage(0);
+        }}
+        t={t}
+      />
       <p className="muted small" aria-live="polite" aria-atomic="true">
-        {query && t('搜索结果 {count} 笔交易', { count: matches.length })}
+        {t(resultsLabel, { count: matches.length })}
       </p>
       <div className="recovery-draft-body" ref={tableScroll}>
         {matches.length ? (
@@ -634,13 +713,7 @@ export default function RecoveryTransactionChanges({
   const hasAmountFilter = Boolean(currency) || hasAmountRange;
   const hasStructuredFilters = hasDateFilter || hasBankCardFilter || hasAmountFilter;
   const hasFilters = Boolean(query) || hasStructuredFilters;
-  let dateError = '';
-  if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) {
-    dateError = '日期须为有效的 YYYY-MM-DD';
-  } else if (from && to && from > to) {
-    dateError = '起始日期不能晚于结束日期';
-  }
-  const dateErrorId = dateError ? 'recovery-transaction-date-error' : undefined;
+  const dateError = transactionDateRangeError(from, to);
   let amountError = '';
   if (minimumCents === undefined || maximumCents === undefined) {
     amountError = '金额须为非负数，最多两位小数。';
@@ -652,9 +725,8 @@ export default function RecoveryTransactionChanges({
     if (dateError || amountError) return { added: [], changed: [], removed: [] };
     if (!hasFilters) return changes;
     const matches = (transaction) => {
-      const day = transactionDate(transaction);
       if (
-        (from && day < from) || (to && day > to) ||
+        !isInTransactionDateRange(transaction, from, to) ||
         (effectiveBank && bankOf(transaction) !== effectiveBank) ||
         (card && (transaction.ruleId || '') !== cardRule) ||
         (currency && transaction.currency !== currency) ||
@@ -796,56 +868,18 @@ export default function RecoveryTransactionChanges({
         disabled={busy}
         t={t}
       />
-      <div
-        className="recovery-transaction-controls recovery-transaction-filters"
-        role="group"
-        aria-label={t('按交易日期筛选')}
-      >
-        <label className="field">
-          <span>{t('交易起始日期')}</span>
-          <input
-            type="date"
-            value={from}
-            max={to || undefined}
-            disabled={busy}
-            aria-invalid={Boolean(dateError)}
-            aria-describedby={dateErrorId}
-            onChange={(event) => {
-              setFrom(event.target.value);
-              goTo(0);
-            }}
-          />
-        </label>
-        <label className="field">
-          <span>{t('交易截止日期')}</span>
-          <input
-            type="date"
-            value={to}
-            min={from || undefined}
-            disabled={busy}
-            aria-invalid={Boolean(dateError)}
-            aria-describedby={dateErrorId}
-            onChange={(event) => {
-              setTo(event.target.value);
-              goTo(0);
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={busy || !hasDateFilter}
-          onClick={() => {
-            setFrom('');
-            setTo('');
-            goTo(0);
-          }}
-        >
-          {t('清空日期筛选')}
-        </button>
-      </div>
-      <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
-      {dateError && <p className="error" id={dateErrorId} role="alert">{t(dateError)}</p>}
+      <TransactionDateRange
+        from={from}
+        to={to}
+        error={dateError}
+        onChange={(nextFrom, nextTo) => {
+          setFrom(nextFrom);
+          setTo(nextTo);
+          goTo(0);
+        }}
+        disabled={busy}
+        t={t}
+      />
       <div
         className="recovery-transaction-controls recovery-transaction-filters"
         role="group"
