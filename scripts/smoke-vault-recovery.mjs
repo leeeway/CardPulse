@@ -545,6 +545,7 @@ try {
   const undoAllBatch = historyBatch('可撤销', allBatch(29));
   await undoAllBatch.click();
   await expect(batchDialog).toBeVisible();
+  await expect(batchSort).toHaveValue('original');
   await expect(batchDialog.getByRole('checkbox')).toHaveCount(0);
   await expect(batchDialog.getByRole('columnheader')).toHaveText(['商户与描述', '交易日期', '原币金额']);
   await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
@@ -737,6 +738,11 @@ try {
   await batchSearch.fill('backup');
   await expect(batchDialog.getByText('搜索结果 1 笔交易', { exact: true })).toBeVisible();
   await expect(batchRow('SYNTHETIC BACKUP TRANSACTION', date, '+12.34 HKD')).toBeVisible();
+  await batchSort.selectOption({ label: '原币金额（降序）' });
+  await batchSearch.fill('transaction');
+  await expect(batchSort).toHaveValue('amountDesc');
+  await nextBatchPage.click();
+  await expect(batchPager).toContainText('第 26–28 笔，共 28 笔');
   await backToHistory.click();
   await expect(batchDialog).toHaveCount(0);
   await expect(undoAllBatch).toBeFocused();
@@ -745,7 +751,10 @@ try {
   await expect(pending()).toHaveText('待恢复 1 笔交易');
   await undoAllBatch.click();
   await expect(batchSearch).toHaveValue('');
+  await expect(batchSort).toHaveValue('amountDesc');
+  await expect(batchAmountHeader).toHaveAttribute('aria-sort', 'descending');
   await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
+  await expect(batchRows.first()).toHaveAccessibleName(`SYNTHETIC KEEP ORIGINAL CLASSIFICATION ${date} +30.00 HKD`);
   await backToHistory.click();
   assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await undoHiddenClear().click();
@@ -778,6 +787,7 @@ try {
   await nextPage.click();
   const redoPageBatch = historyBatch('可重做', pageBatch(1));
   await redoPageBatch.click();
+  await expect(batchSort).toHaveValue('amountDesc');
   await expect(batchRow('SYNTHETIC KEEP ORIGINAL CLASSIFICATION', date, '+30.00 HKD')).toBeVisible();
   await expect(batchPager).toHaveCount(0);
   await batchSearch.fill('original');
@@ -794,9 +804,9 @@ try {
   await batchCurrency.selectOption('HKD');
   await batchMin.fill('30');
   await batchMax.fill('30.00');
-  await batchSort.selectOption({ label: '原币金额（降序）' });
+  await batchSort.selectOption({ label: '交易日期（降序）' });
   await expect(batchResults).toHaveText('筛选结果 1 笔交易');
-  await expect(batchAmountHeader).toHaveAttribute('aria-sort', 'descending');
+  await expect(batchDateHeader).toHaveAttribute('aria-sort', 'descending');
   await expect(batchSearch).toHaveValue('original');
   await expect(batchFrom).toHaveValue(previousDate);
   await expect(batchTo).toHaveValue(date);
@@ -807,6 +817,7 @@ try {
   await expect(batchMax).toHaveValue('30.00');
   await batchMax.fill('29.99');
   await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await expect(batchSort).toHaveValue('dateDesc');
   await expect(batchDialog.getByRole('alert')).toHaveText('最低金额不能高于最高金额。');
   await clearAllBatchFilters.click();
   for (const field of [batchSearch, batchFrom, batchTo, batchBank, batchCard, batchCurrency, batchMin, batchMax]) {
@@ -814,6 +825,7 @@ try {
   }
   await expect(batchDialog.getByRole('alert')).toHaveCount(0);
   await expect(batchResults).toHaveText('1 笔交易');
+  await expect(batchSort).toHaveValue('dateDesc');
   await expect(batchSearch).toBeFocused();
   await expect(clearAllBatchFilters).toBeDisabled();
   await backToHistory.focus();
@@ -902,6 +914,7 @@ try {
   await expect(redoHiddenClear()).toBeVisible();
   await expectBatchHistory([pageBatch(3)], [allBatch(24)]);
   await historyBatch('可重做', allBatch(24)).click();
+  await expect(batchSort).toHaveValue('dateDesc');
   await expect(batchDialog.getByRole('row')).toHaveCount(25);
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toHaveCount(0);
   await expect(batchRow('SYNTHETIC DRAFT TRANSACTION 2', previousDate, '+23.46 HKD')).toBeVisible();
