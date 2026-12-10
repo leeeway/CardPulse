@@ -1130,8 +1130,16 @@ footer a {
 .recovery-history-batch .recovery-transaction-filters > .field {
   margin: 0;
 }
-.recovery-history-batch p[aria-live]:not(:empty) {
+.recovery-history-batch-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
   margin-bottom: 8px;
+}
+.recovery-history-batch-results > p {
+  margin: 0;
 }
 .recovery-history-batch table {
   min-width: 0;

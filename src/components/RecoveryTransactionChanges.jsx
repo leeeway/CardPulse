@@ -548,6 +548,16 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
     setPage(nextPage);
     tableScroll.current.scrollTop = 0;
   };
+  const resetFilters = () => {
+    setSearch('');
+    setFrom('');
+    setTo('');
+    setBank('');
+    setCard('');
+    setAmountFilter(EMPTY_AMOUNT_FILTER);
+    goToPage(0);
+    searchInput.current.focus();
+  };
   const close = () => {
     dialogRef.current.close();
     onClose();
@@ -615,9 +625,19 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
         }}
         t={t}
       />
-      <p className="muted small" aria-live="polite" aria-atomic="true">
-        {t(resultsLabel, { count: matches.length })}
-      </p>
+      <div className="recovery-history-batch-results">
+        <p className="muted small" aria-live="polite" aria-atomic="true">
+          {t(resultsLabel, { count: matches.length })}
+        </p>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={!(search || from || to || bank || card || currency || minimum || maximum)}
+          onClick={resetFilters}
+        >
+          {t('清空全部筛选')}
+        </button>
+      </div>
       <div className="recovery-draft-body" ref={tableScroll}>
         {matches.length ? (
           <table>

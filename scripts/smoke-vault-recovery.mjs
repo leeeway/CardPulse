@@ -490,6 +490,7 @@ try {
   const batchMin = batchDialog.getByLabel('最低金额', { exact: true });
   const batchMax = batchDialog.getByLabel('最高金额', { exact: true });
   const clearBatchAmounts = batchDialog.getByRole('button', { name: '清空币种和金额筛选', exact: true });
+  const clearAllBatchFilters = batchDialog.getByRole('button', { name: '清空全部筛选', exact: true });
   const batchResults = batchDialog.locator('p[aria-live]');
   const batchRow = (description, day, amount) => batchDialog
     .getByRole('row', { name: `${description} ${day} ${amount}`, exact: true });
@@ -673,6 +674,15 @@ try {
   await expect(batchResults).toHaveText('筛选结果 28 笔交易');
   await clearBatchDates.click();
 
+  await nextBatchPage.click();
+  await expect(batchPager).toContainText('第 26–28 笔，共 28 笔');
+  await clearAllBatchFilters.click();
+  await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
+  await expect(batchResults).toHaveText('29 笔交易');
+  await expect(batchSearch).toHaveValue('');
+  await expect(batchSearch).toBeFocused();
+  await expect(clearAllBatchFilters).toBeDisabled();
+
   await batchSearch.fill('draft transaction 26');
   await expect(batchDialog.getByText('搜索结果 0 笔交易', { exact: true })).toBeVisible();
   await expect(batchDialog.getByText('未找到匹配的交易记录', { exact: true })).toBeVisible();
@@ -730,6 +740,7 @@ try {
   await expect(batchPager).toHaveCount(0);
   await batchSearch.fill('original');
   await expect(batchDialog.getByText('搜索结果 1 笔交易', { exact: true })).toBeVisible();
+  await batchFrom.fill(previousDate);
   await batchTo.fill(previousDate);
   await expect(batchResults).toHaveText('筛选结果 0 笔交易');
   await batchTo.fill(date);
@@ -742,6 +753,17 @@ try {
   await batchMin.fill('30');
   await batchMax.fill('30.00');
   await expect(batchResults).toHaveText('筛选结果 1 笔交易');
+  await batchMax.fill('29.99');
+  await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await expect(batchDialog.getByRole('alert')).toHaveText('最低金额不能高于最高金额。');
+  await clearAllBatchFilters.click();
+  for (const field of [batchSearch, batchFrom, batchTo, batchBank, batchCard, batchCurrency, batchMin, batchMax]) {
+    await expect(field).toHaveValue('');
+  }
+  await expect(batchDialog.getByRole('alert')).toHaveCount(0);
+  await expect(batchResults).toHaveText('1 笔交易');
+  await expect(batchSearch).toBeFocused();
+  await expect(clearAllBatchFilters).toBeDisabled();
   await backToHistory.focus();
   await page.keyboard.press('Escape');
   await expect(batchDialog).toHaveCount(0);
