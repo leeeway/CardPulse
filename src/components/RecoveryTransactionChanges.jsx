@@ -80,20 +80,24 @@ function bankLabel(bankId, locale) {
   return (locale === 'zh-TW' ? bank?.traditional : bank?.name) || bankId;
 }
 
-function draftBankCards(changes) {
+function transactionBankCards(...groups) {
   const cardsByBank = new Map();
-  const include = (transaction) => {
-    const bankId = bankOf(transaction);
-    if (!cardsByBank.has(bankId)) cardsByBank.set(bankId, new Set());
-    cardsByBank.get(bankId).add(transaction.ruleId || '');
-  };
-  changes.added.forEach(include);
-  changes.changed.forEach(({ before, after }) => {
-    include(before);
-    include(after);
-  });
-  changes.removed.forEach(include);
+  for (const transactions of groups) {
+    for (const transaction of transactions) {
+      const bankId = bankOf(transaction);
+      if (!cardsByBank.has(bankId)) cardsByBank.set(bankId, new Set());
+      cardsByBank.get(bankId).add(transaction.ruleId || '');
+    }
+  }
   return [...cardsByBank];
+}
+
+function bankCardMatcher(bank, card) {
+  const [cardBank, cardRule] = card ? JSON.parse(card) : [];
+  const effectiveBank = bank || cardBank;
+  return (transaction) =>
+    (!effectiveBank || bankOf(transaction) === effectiveBank) &&
+    (cardRule === undefined || (transaction.ruleId || '') === cardRule);
 }
 
 function literal(value) {
@@ -327,6 +331,65 @@ function TransactionDateRange({ from, to, error, onChange, disabled, t }) {
   );
 }
 
+function TransactionBankCardFilter({ bank, card, options, onChange, disabled, locale, t }) {
+  return (
+    <div
+      className="recovery-transaction-controls recovery-transaction-filters"
+      role="group"
+      aria-label={t('按银行和卡片筛选')}
+    >
+      <label className="field">
+        <span>{t('银行')}</span>
+        <select
+          aria-label={t('银行')}
+          value={bank}
+          disabled={disabled}
+          onChange={(event) => {
+            const nextBank = event.target.value;
+            const [cardBank] = card ? JSON.parse(card) : [];
+            onChange(nextBank, nextBank && cardBank && nextBank !== cardBank ? '' : card);
+          }}
+        >
+          <option value="">{t('全部银行')}</option>
+          {options.map(([id]) => (
+            <option key={id} value={id}>{bankLabel(id, locale)}</option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>{t('卡片')}</span>
+        <select
+          aria-label={t('卡片')}
+          value={card}
+          disabled={disabled}
+          onChange={(event) => onChange(bank, event.target.value)}
+        >
+          <option value="">{t('全部卡片')}</option>
+          {options.filter(([id]) => !bank || id === bank).map(([id, rules]) => (
+            <optgroup key={id} label={bankLabel(id, locale)}>
+              {[...rules].map((rule) => {
+                const name = rule ? cardName(rule) : '卡片未记录';
+                const label = name === '自定义卡片' && !cardsFor(id).includes(rule)
+                  ? `${t(name)} · ${rule}`
+                  : t(name);
+                return <option key={rule} value={JSON.stringify([id, rule])}>{label}</option>;
+              })}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={disabled || (!bank && !card)}
+        onClick={() => onChange('', '')}
+      >
+        {t('清空银行和卡片筛选')}
+      </button>
+    </div>
+  );
+}
+
 function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   return (
     <>
@@ -353,13 +416,15 @@ function hiddenClearBatchLabel({ scope, ids }, t) {
   });
 }
 
-function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
+function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
   const dialogRef = useRef(null);
   const searchInput = useRef(null);
   const tableScroll = useRef(null);
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [bank, setBank] = useState('');
+  const [card, setCard] = useState('');
   const [page, setPage] = useState(0);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -372,18 +437,21 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
       .filter((row) => ids.has(transactionId(group, row)))
       .map((row) => group === 'changed' ? row.after : row));
   }, [batch, changes]);
+  const bankCards = useMemo(() => transactionBankCards(transactions), [transactions]);
   const query = search.trim().toLowerCase();
   const dateError = transactionDateRangeError(from, to);
-  const hasDateFilter = Boolean(from || to);
+  const hasStructuredFilters = Boolean(from || to || bank || card);
   const matches = useMemo(() => {
     if (dateError) return [];
-    if (!query && !hasDateFilter) return transactions;
+    if (!query && !hasStructuredFilters) return transactions;
+    const matchesBankCard = bankCardMatcher(bank, card);
     return transactions.filter((transaction) =>
       isInTransactionDateRange(transaction, from, to) &&
+      matchesBankCard(transaction) &&
       (!query || transaction.description.toLowerCase().includes(query)),
     );
-  }, [dateError, from, to, hasDateFilter, query, transactions]);
-  const resultsLabel = hasDateFilter ? '筛选结果 {count} 笔交易' :
+  }, [bank, card, dateError, from, to, hasStructuredFilters, query, transactions]);
+  const resultsLabel = hasStructuredFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * PAGE_SIZE;
   const goToPage = (nextPage) => {
@@ -434,6 +502,18 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
         }}
         t={t}
       />
+      <TransactionBankCardFilter
+        bank={bank}
+        card={card}
+        options={bankCards}
+        onChange={(nextBank, nextCard) => {
+          setBank(nextBank);
+          setCard(nextCard);
+          goToPage(0);
+        }}
+        locale={locale}
+        t={t}
+      />
       <p className="muted small" aria-live="polite" aria-atomic="true">
         {t(resultsLabel, { count: matches.length })}
       </p>
@@ -475,7 +555,7 @@ function HiddenClearBatchDialog({ batch, changes, onClose, t }) {
   );
 }
 
-function HiddenClearHistory({ history: { undo, redo }, changes, open, onOpenChange, busy, t }) {
+function HiddenClearHistory({ history: { undo, redo }, changes, open, onOpenChange, busy, locale, t }) {
   const [activeBatch, setActiveBatch] = useState(null);
   return (
     <>
@@ -525,6 +605,7 @@ function HiddenClearHistory({ history: { undo, redo }, changes, open, onOpenChan
           batch={activeBatch}
           changes={changes}
           onClose={() => setActiveBatch(null)}
+          locale={locale}
           t={t}
         />
       )}
@@ -702,9 +783,11 @@ export default function RecoveryTransactionChanges({
   const [selectedOnly, setSelectedOnly] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const query = search.trim().toLowerCase();
-  const bankCards = useMemo(() => draftBankCards(changes), [changes]);
-  const [cardBank, cardRule] = card ? JSON.parse(card) : [];
-  const effectiveBank = bank || cardBank;
+  const bankCards = useMemo(() => transactionBankCards(
+    changes.added,
+    changes.changed.flatMap(({ before, after }) => [before, after]),
+    changes.removed,
+  ), [changes]);
   const hasBankCardFilter = Boolean(bank || card);
   const hasDateFilter = Boolean(from || to);
   const minimumCents = parseAmountBound(minimum);
@@ -724,11 +807,11 @@ export default function RecoveryTransactionChanges({
   const matchingGroups = useMemo(() => {
     if (dateError || amountError) return { added: [], changed: [], removed: [] };
     if (!hasFilters) return changes;
+    const matchesBankCard = bankCardMatcher(bank, card);
     const matches = (transaction) => {
       if (
         !isInTransactionDateRange(transaction, from, to) ||
-        (effectiveBank && bankOf(transaction) !== effectiveBank) ||
-        (card && (transaction.ruleId || '') !== cardRule) ||
+        !matchesBankCard(transaction) ||
         (currency && transaction.currency !== currency) ||
         (query && !transaction.description.toLowerCase().includes(query))
       ) return false;
@@ -743,7 +826,7 @@ export default function RecoveryTransactionChanges({
       removed: changes.removed.filter(matches),
     };
   }, [
-    amountError, card, cardRule, changes, currency, dateError, effectiveBank, from,
+    amountError, bank, card, changes, currency, dateError, from,
     hasAmountRange, hasFilters, maximumCents, minimumCents, query, to,
   ]);
   const displayedGroups = useMemo(() => {
@@ -851,6 +934,7 @@ export default function RecoveryTransactionChanges({
       open={hiddenHistoryOpen}
       onOpenChange={setHiddenHistoryOpen}
       busy={busy}
+      locale={locale}
       t={t}
     />
   );
@@ -880,68 +964,19 @@ export default function RecoveryTransactionChanges({
         disabled={busy}
         t={t}
       />
-      <div
-        className="recovery-transaction-controls recovery-transaction-filters"
-        role="group"
-        aria-label={t('按银行和卡片筛选')}
-      >
-        <label className="field">
-          <span>{t('银行')}</span>
-          <select
-            aria-label={t('银行')}
-            value={bank}
-            disabled={busy}
-            onChange={(event) => {
-              const nextBank = event.target.value;
-              setBank(nextBank);
-              if (nextBank && cardBank && nextBank !== cardBank) setCard('');
-              goTo(0);
-            }}
-          >
-            <option value="">{t('全部银行')}</option>
-            {bankCards.map(([id]) => (
-              <option key={id} value={id}>{bankLabel(id, locale)}</option>
-            ))}
-          </select>
-        </label>
-        <label className="field">
-          <span>{t('卡片')}</span>
-          <select
-            aria-label={t('卡片')}
-            value={card}
-            disabled={busy}
-            onChange={(event) => {
-              setCard(event.target.value);
-              goTo(0);
-            }}
-          >
-            <option value="">{t('全部卡片')}</option>
-            {bankCards.filter(([id]) => !bank || id === bank).map(([id, rules]) => (
-              <optgroup key={id} label={bankLabel(id, locale)}>
-                {[...rules].map((rule) => {
-                  const name = rule ? cardName(rule) : '卡片未记录';
-                  const label = name === '自定义卡片' && !cardsFor(id).includes(rule)
-                    ? `${t(name)} · ${rule}`
-                    : t(name);
-                  return <option key={rule} value={JSON.stringify([id, rule])}>{label}</option>;
-                })}
-              </optgroup>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={busy || !hasBankCardFilter}
-          onClick={() => {
-            setBank('');
-            setCard('');
-            goTo(0);
-          }}
-        >
-          {t('清空银行和卡片筛选')}
-        </button>
-      </div>
+      <TransactionBankCardFilter
+        bank={bank}
+        card={card}
+        options={bankCards}
+        onChange={(nextBank, nextCard) => {
+          setBank(nextBank);
+          setCard(nextCard);
+          goTo(0);
+        }}
+        disabled={busy}
+        locale={locale}
+        t={t}
+      />
       <div
         className="recovery-transaction-controls recovery-transaction-filters recovery-amount-filters"
         role="group"
