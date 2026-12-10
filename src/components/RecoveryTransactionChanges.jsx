@@ -12,6 +12,13 @@ const HIDDEN_CLEAR_LABELS = {
   page: '取消本页勾选',
   all: '取消全部隐藏勾选',
 };
+const BATCH_SORTS = {
+  original: { label: '批次原顺序' },
+  dateAsc: { label: '交易日期（升序）', column: 'date', direction: 'ascending' },
+  dateDesc: { label: '交易日期（降序）', column: 'date', direction: 'descending' },
+  amountAsc: { label: '原币金额（升序）', column: 'amount', direction: 'ascending' },
+  amountDesc: { label: '原币金额（降序）', column: 'amount', direction: 'descending' },
+};
 const GROUPS = [
   ['added', '新增交易 {count}', '新增'],
   ['changed', '修改交易 {count}', '修改'],
@@ -63,6 +70,11 @@ function transactionDateRangeError(from, to) {
 function transactionAmount(transaction) {
   const sign = transaction.direction === 'credit' ? '−' : '+';
   return `${sign}${transaction.amount} ${transaction.currency}`;
+}
+
+function signedTransactionCents(transaction) {
+  const amount = cents(transaction.amount);
+  return transaction.direction === 'credit' ? -amount : amount;
 }
 
 function parseAmountBound(value) {
@@ -506,6 +518,7 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
   const [bank, setBank] = useState('');
   const [card, setCard] = useState('');
   const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
+  const [sortBy, setSortBy] = useState('original');
   const [page, setPage] = useState(0);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -541,6 +554,19 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
     amountError, bank, card, currency, dateError, from, hasStructuredFilters,
     maximumCents, minimumCents, query, to, transactions,
   ]);
+  const sort = BATCH_SORTS[sortBy];
+  const orderedMatches = useMemo(() => {
+    if (!sort.column) return matches;
+    const sortKey = sort.column === 'date' ? transactionDate : signedTransactionCents;
+    const direction = sort.direction === 'ascending' ? 1 : -1;
+    return matches
+      .map((transaction) => ({ transaction, key: sortKey(transaction) }))
+      .sort((left, right) => {
+        if (left.key === right.key) return 0;
+        return left.key < right.key ? -direction : direction;
+      })
+      .map(({ transaction }) => transaction);
+  }, [matches, sort]);
   const resultsLabel = hasStructuredFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * PAGE_SIZE;
@@ -629,6 +655,20 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
         <p className="muted small" aria-live="polite" aria-atomic="true">
           {t(resultsLabel, { count: matches.length })}
         </p>
+        <label className="recovery-history-batch-sort small">
+          <span className="muted">{t('排序')}</span>
+          <select
+            value={sortBy}
+            onChange={(event) => {
+              setSortBy(event.target.value);
+              goToPage(0);
+            }}
+          >
+            {Object.entries(BATCH_SORTS).map(([value, { label }]) => (
+              <option key={value} value={value}>{t(label)}</option>
+            ))}
+          </select>
+        </label>
         <button
           type="button"
           className="btn btn-secondary"
@@ -644,12 +684,16 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
             <thead>
               <tr>
                 <th scope="col">{t('商户与描述')}</th>
-                <th scope="col">{t('交易日期')}</th>
-                <th scope="col">{t('原币金额')}</th>
+                <th scope="col" aria-sort={sort.column === 'date' ? sort.direction : undefined}>
+                  {t('交易日期')}
+                </th>
+                <th scope="col" aria-sort={sort.column === 'amount' ? sort.direction : undefined}>
+                  {t('原币金额')}
+                </th>
               </tr>
             </thead>
             <tbody>
-              {matches.slice(start, start + PAGE_SIZE).map((transaction) => {
+              {orderedMatches.slice(start, start + PAGE_SIZE).map((transaction) => {
                 const date = transactionDate(transaction);
                 return (
                   <tr key={transaction.id}>

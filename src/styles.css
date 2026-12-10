@@ -1141,6 +1141,12 @@ footer a {
 .recovery-history-batch-results > p {
   margin: 0;
 }
+.recovery-history-batch-sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+}
 .recovery-history-batch table {
   min-width: 0;
   font-variant-numeric: tabular-nums;
