@@ -3,8 +3,17 @@ import { IDLE_LOCK_MINUTES } from './idle-lock.js';
 export const LOCALES = ['zh-CN', 'zh-TW'];
 export const THEMES = ['navy', 'light', 'ruby', 'jade'];
 export const MAC_PULSE_PAGE_SIZES = [25, 50, 100];
+export const RECOVERY_BATCH_SORT = {
+  ORIGINAL: 'original',
+  DATE_ASC: 'dateAsc',
+  DATE_DESC: 'dateDesc',
+  AMOUNT_ASC: 'amountAsc',
+  AMOUNT_DESC: 'amountDesc',
+};
 const normalizeMacPulsePageSize = (size) =>
   MAC_PULSE_PAGE_SIZES.includes(size) ? size : MAC_PULSE_PAGE_SIZES[0];
+const normalizeRecoveryBatchSort = (sort) =>
+  Object.values(RECOVERY_BATCH_SORT).includes(sort) ? sort : RECOVERY_BATCH_SORT.ORIGINAL;
 
 export function readPreferences(
   storage,
@@ -16,6 +25,7 @@ export function readPreferences(
     backupReminderDays: 7,
     idleLockMinutes: 0,
     macPulsePageSize: MAC_PULSE_PAGE_SIZES[0],
+    recoveryBatchSort: RECOVERY_BATCH_SORT.ORIGINAL,
   };
   try {
     if (storage === undefined) storage = globalThis.localStorage;
@@ -30,6 +40,7 @@ export function readPreferences(
         ? value.idleLockMinutes
         : defaults.idleLockMinutes,
       macPulsePageSize: normalizeMacPulsePageSize(value?.macPulsePageSize),
+      recoveryBatchSort: normalizeRecoveryBatchSort(value?.recoveryBatchSort),
     };
   } catch {
     return defaults;
@@ -52,6 +63,7 @@ export function savePreferences(preferences, storage) {
           ? preferences.idleLockMinutes
           : 0,
         macPulsePageSize: normalizeMacPulsePageSize(preferences.macPulsePageSize),
+        recoveryBatchSort: normalizeRecoveryBatchSort(preferences.recoveryBatchSort),
       }),
     );
   } catch {

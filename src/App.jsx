@@ -2148,6 +2148,10 @@ export default function App() {
           error={recoveryError}
           busy={vaultBusy}
           onAction={resolveRecovery}
+          batchSortBy={preferences.recoveryBatchSort}
+          onBatchSortChange={(sort) =>
+            setPreferences((previous) => ({ ...previous, recoveryBatchSort: sort }))
+          }
           locale={preferences.locale}
           t={t}
         />

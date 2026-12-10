@@ -2,6 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
+import { RECOVERY_BATCH_SORT } from '../core/preferences.js';
 import { cents } from '../core/reconciliation.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
 import { changedTransactionFields } from '../core/recovery-draft.js';
@@ -13,11 +14,11 @@ const HIDDEN_CLEAR_LABELS = {
   all: '取消全部隐藏勾选',
 };
 const BATCH_SORTS = {
-  original: { label: '批次原顺序' },
-  dateAsc: { label: '交易日期（升序）', column: 'date', direction: 'ascending' },
-  dateDesc: { label: '交易日期（降序）', column: 'date', direction: 'descending' },
-  amountAsc: { label: '原币金额（升序）', column: 'amount', direction: 'ascending' },
-  amountDesc: { label: '原币金额（降序）', column: 'amount', direction: 'descending' },
+  [RECOVERY_BATCH_SORT.ORIGINAL]: { label: '批次原顺序' },
+  [RECOVERY_BATCH_SORT.DATE_ASC]: { label: '交易日期（升序）', column: 'date', direction: 'ascending' },
+  [RECOVERY_BATCH_SORT.DATE_DESC]: { label: '交易日期（降序）', column: 'date', direction: 'descending' },
+  [RECOVERY_BATCH_SORT.AMOUNT_ASC]: { label: '原币金额（升序）', column: 'amount', direction: 'ascending' },
+  [RECOVERY_BATCH_SORT.AMOUNT_DESC]: { label: '原币金额（降序）', column: 'amount', direction: 'descending' },
 };
 const GROUPS = [
   ['added', '新增交易 {count}', '新增'],
@@ -930,6 +931,8 @@ export default function RecoveryTransactionChanges({
   allSelected,
   onSelect,
   onToggleAll,
+  batchSortBy,
+  onBatchSortChange,
   busy,
   ...details
 }) {
@@ -940,7 +943,6 @@ export default function RecoveryTransactionChanges({
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
   const [hiddenClearHistory, setHiddenClearHistory] = useState({ undo: [], redo: [] });
   const [hiddenHistoryOpen, setHiddenHistoryOpen] = useState(false);
-  const [batchSortBy, setBatchSortBy] = useState('original');
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -1091,7 +1093,7 @@ export default function RecoveryTransactionChanges({
       open={hiddenHistoryOpen}
       onOpenChange={setHiddenHistoryOpen}
       sortBy={batchSortBy}
-      onSortChange={setBatchSortBy}
+      onSortChange={onBatchSortChange}
       busy={busy}
       locale={locale}
       t={t}

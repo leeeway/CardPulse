@@ -21,6 +21,8 @@ export default function RecoveryDraftDialog({
   error,
   busy,
   onAction,
+  batchSortBy,
+  onBatchSortChange,
   locale,
   t,
 }) {
@@ -149,6 +151,8 @@ export default function RecoveryDraftDialog({
             onToggleAll={() =>
               selectTransactions(transactionIds, selectedIds.size !== transactionCount)
             }
+            batchSortBy={batchSortBy}
+            onBatchSortChange={onBatchSortChange}
             busy={busy}
             locale={locale}
             t={t}

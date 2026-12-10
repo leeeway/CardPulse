@@ -403,6 +403,54 @@ try {
   app = await launch();
   page = await app.firstWindow();
   await unlock(nextPassword);
+  const openLargeRecoveryBatch = async () => {
+    const recovery = preview();
+    await recovery.getByRole('button', { name: '选中全部交易', exact: true }).click();
+    await recovery.getByRole('searchbox', { name: '按商户与描述搜索', exact: true }).fill('transaction 26');
+    await recovery.getByRole('button', {
+      name: '当前筛选隐藏了 29 笔已勾选交易，恢复时仍会包含这些交易。', exact: true,
+    }).click();
+    const hidden = recovery.getByRole('region', { name: '筛选隐藏的已勾选交易', exact: true });
+    await hidden.getByRole('button', { name: '取消全部隐藏勾选', exact: true }).click();
+    const history = recovery.locator('details.recovery-hidden-history');
+    await history.locator('summary').click();
+    await history.getByRole('button', { name: '取消全部隐藏勾选 · 29 笔', exact: true }).click();
+    return page.getByRole('dialog', { name: '批次交易明细', exact: true });
+  };
+  const draftBeforeSortRestart = await readFile(draftFileFor(rotatedVault));
+  const initialBatch = await openLargeRecoveryBatch();
+  const initialSort = initialBatch.getByRole('combobox', { name: '排序', exact: true });
+  await expect(initialSort).toHaveValue('original');
+  await initialSort.selectOption({ label: '原币金额（升序）' });
+  const initialPager = initialBatch.getByRole('navigation', { name: '批次交易分页' });
+  await initialPager.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(initialPager).toContainText('第 26–29 笔，共 29 笔');
+  await app.close();
+  app = null;
+  app = await launch();
+  page = await app.firstWindow();
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
+  assert.deepEqual(await readFile(draftFileFor(rotatedVault)), draftBeforeSortRestart);
+  await unlock(nextPassword);
+  const restartedBatch = await openLargeRecoveryBatch();
+  const restartedSort = restartedBatch.getByRole('combobox', { name: '排序', exact: true });
+  await expect(restartedSort).toHaveValue('amountAsc');
+  await expect(restartedBatch.getByRole('navigation', { name: '批次交易分页' }))
+    .toContainText('第 1–25 笔，共 29 笔');
+  const firstRestartedRow = restartedBatch.locator('tbody tr').first();
+  await expect(firstRestartedRow).toHaveAccessibleName(`SYNTHETIC REMOVED TRANSACTION ${date} −15.00 HKD`);
+  await restartedBatch.getByRole('searchbox', { name: '在批次中搜索商户与描述' }).fill('backup');
+  await expect(restartedSort).toHaveValue('amountAsc');
+  await expect(firstRestartedRow).toHaveAccessibleName(`SYNTHETIC BACKUP TRANSACTION ${date} +12.34 HKD`);
+  await restartedBatch.getByRole('button', { name: '清空全部筛选', exact: true }).click();
+  await expect(restartedSort).toHaveValue('amountAsc');
+  await expect(firstRestartedRow).toHaveAccessibleName(`SYNTHETIC REMOVED TRANSACTION ${date} −15.00 HKD`);
+  await restartedSort.selectOption({ label: '批次原顺序' });
+  await restartedBatch.getByRole('button', { name: '返回批量取消历史', exact: true }).click();
+  await preview().getByRole('button', { name: '返回锁定', exact: true }).click();
+  await unlock(nextPassword);
+  console.log('PASS: batch sort survives app quit and unlock, starts at page one, and stays active when filters change.');
+
   await expect(preview()).toContainText('未应用的汇率输入 0.97');
   await expect(preview()).toContainText('未提交的活动表单 SYNTHETIC DRAFT FORM');
   await expect(preview().getByRole('row', { name: '交易记录 26 2 2' })).toBeVisible();
