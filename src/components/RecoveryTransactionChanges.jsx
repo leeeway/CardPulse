@@ -75,6 +75,25 @@ function parseAmountBound(value) {
   }
 }
 
+function transactionAmountRangeError(minimumCents, maximumCents) {
+  if (minimumCents === undefined || maximumCents === undefined) {
+    return '金额须为非负数，最多两位小数。';
+  }
+  return minimumCents !== null && maximumCents !== null && minimumCents > maximumCents
+    ? '最低金额不能高于最高金额。'
+    : '';
+}
+
+function currencyAmountMatcher(currency, minimumCents, maximumCents) {
+  return (transaction) => {
+    if (currency && transaction.currency !== currency) return false;
+    if (minimumCents === null && maximumCents === null) return true;
+    const amount = cents(transaction.amount);
+    return (minimumCents === null || amount >= minimumCents) &&
+      (maximumCents === null || amount <= maximumCents);
+  };
+}
+
 function bankLabel(bankId, locale) {
   const bank = getBank(bankId);
   return (locale === 'zh-TW' ? bank?.traditional : bank?.name) || bankId;
@@ -390,6 +409,67 @@ function TransactionBankCardFilter({ bank, card, options, onChange, disabled, lo
   );
 }
 
+function TransactionAmountFilter({ currency, minimum, maximum, error, onChange, disabled, t }) {
+  const errorId = useId();
+  return (
+    <>
+      <div
+        className="recovery-transaction-controls recovery-transaction-filters recovery-amount-filters"
+        role="group"
+        aria-label={t('按币种和金额筛选')}
+      >
+        <label className="field">
+          <span>{t('币种')}</span>
+          <select
+            aria-label={t('币种')}
+            value={currency}
+            disabled={disabled}
+            onChange={(event) => onChange({ currency: event.target.value })}
+          >
+            <option value="">{t('所有币种')}</option>
+            <option value="CNY">{t('人民币 CNY')}</option>
+            <option value="HKD">{t('港币 HKD')}</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>{t('最低金额')}</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={minimum}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => onChange({ minimum: event.target.value })}
+          />
+        </label>
+        <label className="field">
+          <span>{t('最高金额')}</span>
+          <input
+            type="text"
+            inputMode="decimal"
+            value={maximum}
+            disabled={disabled}
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? errorId : undefined}
+            onChange={(event) => onChange({ maximum: event.target.value })}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          disabled={disabled || !(currency || minimum || maximum)}
+          onClick={() => onChange(EMPTY_AMOUNT_FILTER)}
+        >
+          {t('清空币种和金额筛选')}
+        </button>
+      </div>
+      <p className="muted small">{t('按原币金额匹配，包含最低和最高金额。')}</p>
+      {error && <p className="error" id={errorId} role="alert">{t(error)}</p>}
+    </>
+  );
+}
+
 function HiddenClearHistoryButtons({ canUndo, canRedo, busy, onAction, t }) {
   return (
     <>
@@ -425,6 +505,7 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
   const [to, setTo] = useState('');
   const [bank, setBank] = useState('');
   const [card, setCard] = useState('');
+  const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
   const [page, setPage] = useState(0);
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -440,17 +521,26 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
   const bankCards = useMemo(() => transactionBankCards(transactions), [transactions]);
   const query = search.trim().toLowerCase();
   const dateError = transactionDateRangeError(from, to);
-  const hasStructuredFilters = Boolean(from || to || bank || card);
+  const minimumCents = parseAmountBound(minimum);
+  const maximumCents = parseAmountBound(maximum);
+  const amountError = transactionAmountRangeError(minimumCents, maximumCents);
+  const hasStructuredFilters = Boolean(from || to || bank || card || currency) ||
+    minimumCents !== null || maximumCents !== null;
   const matches = useMemo(() => {
-    if (dateError) return [];
+    if (dateError || amountError) return [];
     if (!query && !hasStructuredFilters) return transactions;
     const matchesBankCard = bankCardMatcher(bank, card);
+    const matchesAmount = currencyAmountMatcher(currency, minimumCents, maximumCents);
     return transactions.filter((transaction) =>
       isInTransactionDateRange(transaction, from, to) &&
       matchesBankCard(transaction) &&
+      matchesAmount(transaction) &&
       (!query || transaction.description.toLowerCase().includes(query)),
     );
-  }, [bank, card, dateError, from, to, hasStructuredFilters, query, transactions]);
+  }, [
+    amountError, bank, card, currency, dateError, from, hasStructuredFilters,
+    maximumCents, minimumCents, query, to, transactions,
+  ]);
   const resultsLabel = hasStructuredFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * PAGE_SIZE;
@@ -512,6 +602,17 @@ function HiddenClearBatchDialog({ batch, changes, onClose, locale, t }) {
           goToPage(0);
         }}
         locale={locale}
+        t={t}
+      />
+      <TransactionAmountFilter
+        currency={currency}
+        minimum={minimum}
+        maximum={maximum}
+        error={amountError}
+        onChange={(fields) => {
+          setAmountFilter((previous) => ({ ...previous, ...fields }));
+          goToPage(0);
+        }}
         t={t}
       />
       <p className="muted small" aria-live="polite" aria-atomic="true">
@@ -797,29 +898,17 @@ export default function RecoveryTransactionChanges({
   const hasStructuredFilters = hasDateFilter || hasBankCardFilter || hasAmountFilter;
   const hasFilters = Boolean(query) || hasStructuredFilters;
   const dateError = transactionDateRangeError(from, to);
-  let amountError = '';
-  if (minimumCents === undefined || maximumCents === undefined) {
-    amountError = '金额须为非负数，最多两位小数。';
-  } else if (minimumCents !== null && maximumCents !== null && minimumCents > maximumCents) {
-    amountError = '最低金额不能高于最高金额。';
-  }
-  const amountErrorId = amountError ? 'recovery-transaction-amount-error' : undefined;
+  const amountError = transactionAmountRangeError(minimumCents, maximumCents);
   const matchingGroups = useMemo(() => {
     if (dateError || amountError) return { added: [], changed: [], removed: [] };
     if (!hasFilters) return changes;
     const matchesBankCard = bankCardMatcher(bank, card);
-    const matches = (transaction) => {
-      if (
-        !isInTransactionDateRange(transaction, from, to) ||
-        !matchesBankCard(transaction) ||
-        (currency && transaction.currency !== currency) ||
-        (query && !transaction.description.toLowerCase().includes(query))
-      ) return false;
-      if (!hasAmountRange) return true;
-      const amount = cents(transaction.amount);
-      return (minimumCents === null || amount >= minimumCents) &&
-        (maximumCents === null || amount <= maximumCents);
-    };
+    const matchesAmount = currencyAmountMatcher(currency, minimumCents, maximumCents);
+    const matches = (transaction) =>
+      isInTransactionDateRange(transaction, from, to) &&
+      matchesBankCard(transaction) &&
+      matchesAmount(transaction) &&
+      (!query || transaction.description.toLowerCase().includes(query));
     return {
       added: changes.added.filter(matches),
       changed: changes.changed.filter(({ before, after }) => matches(before) || matches(after)),
@@ -827,7 +916,7 @@ export default function RecoveryTransactionChanges({
     };
   }, [
     amountError, bank, card, changes, currency, dateError, from,
-    hasAmountRange, hasFilters, maximumCents, minimumCents, query, to,
+    hasFilters, maximumCents, minimumCents, query, to,
   ]);
   const displayedGroups = useMemo(() => {
     if (!selectedOnly) return matchingGroups;
@@ -977,59 +1066,15 @@ export default function RecoveryTransactionChanges({
         locale={locale}
         t={t}
       />
-      <div
-        className="recovery-transaction-controls recovery-transaction-filters recovery-amount-filters"
-        role="group"
-        aria-label={t('按币种和金额筛选')}
-      >
-        <label className="field">
-          <span>{t('币种')}</span>
-          <select
-            aria-label={t('币种')}
-            value={currency}
-            disabled={busy}
-            onChange={(event) => updateAmountFilter({ currency: event.target.value })}
-          >
-            <option value="">{t('所有币种')}</option>
-            <option value="CNY">{t('人民币 CNY')}</option>
-            <option value="HKD">{t('港币 HKD')}</option>
-          </select>
-        </label>
-        <label className="field">
-          <span>{t('最低金额')}</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={minimum}
-            disabled={busy}
-            aria-invalid={Boolean(amountError)}
-            aria-describedby={amountErrorId}
-            onChange={(event) => updateAmountFilter({ minimum: event.target.value })}
-          />
-        </label>
-        <label className="field">
-          <span>{t('最高金额')}</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={maximum}
-            disabled={busy}
-            aria-invalid={Boolean(amountError)}
-            aria-describedby={amountErrorId}
-            onChange={(event) => updateAmountFilter({ maximum: event.target.value })}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={busy || !(currency || minimum || maximum)}
-          onClick={() => updateAmountFilter(EMPTY_AMOUNT_FILTER)}
-        >
-          {t('清空币种和金额筛选')}
-        </button>
-      </div>
-      <p className="muted small">{t('按原币金额匹配，包含最低和最高金额。')}</p>
-      {amountError && <p className="error" id={amountErrorId} role="alert">{t(amountError)}</p>}
+      <TransactionAmountFilter
+        currency={currency}
+        minimum={minimum}
+        maximum={maximum}
+        error={amountError}
+        onChange={updateAmountFilter}
+        disabled={busy}
+        t={t}
+      />
       <p className="muted small" aria-live="polite" aria-atomic="true">
         {hasFilters && t(hasStructuredFilters ? '筛选结果 {count} 笔交易' : '搜索结果 {count} 笔交易', {
           count: resultCount,
