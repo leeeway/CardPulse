@@ -510,7 +510,9 @@ function hiddenClearBatchLabel({ scope, ids }, t) {
   });
 }
 
-function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose, locale, t }) {
+function HiddenClearBatchDialog({
+  batch, changes, sortBy, onSortChange, pageSize, onPageSizeChange, onClose, locale, t,
+}) {
   const dialogRef = useRef(null);
   const searchInput = useRef(null);
   const tableScroll = useRef(null);
@@ -521,7 +523,6 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
   const [card, setCard] = useState('');
   const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(TRANSACTION_PAGE_SIZES[0]);
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog.showModal();
@@ -724,7 +725,7 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
           })}
           onPageChange={goToPage}
           onPageSizeChange={(size) => {
-            setPageSize(size);
+            onPageSizeChange(size);
             goToPage(0);
           }}
           t={t}
@@ -735,7 +736,8 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
 }
 
 function HiddenClearHistory({
-  history: { undo, redo }, changes, open, onOpenChange, sortBy, onSortChange, busy, locale, t,
+  history: { undo, redo }, changes, open, onOpenChange, sortBy, onSortChange,
+  pageSize, onPageSizeChange, busy, locale, t,
 }) {
   const [activeBatch, setActiveBatch] = useState(null);
   return (
@@ -787,6 +789,8 @@ function HiddenClearHistory({
           changes={changes}
           sortBy={sortBy}
           onSortChange={onSortChange}
+          pageSize={pageSize}
+          onPageSizeChange={onPageSizeChange}
           onClose={() => setActiveBatch(null)}
           locale={locale}
           t={t}
@@ -957,6 +961,7 @@ export default function RecoveryTransactionChanges({
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
   const [hiddenClearHistory, setHiddenClearHistory] = useState({ undo: [], redo: [] });
   const [hiddenHistoryOpen, setHiddenHistoryOpen] = useState(false);
+  const [batchPageSize, setBatchPageSize] = useState(TRANSACTION_PAGE_SIZES[0]);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -1108,6 +1113,8 @@ export default function RecoveryTransactionChanges({
       onOpenChange={setHiddenHistoryOpen}
       sortBy={batchSortBy}
       onSortChange={onBatchSortChange}
+      pageSize={batchPageSize}
+      onPageSizeChange={setBatchPageSize}
       busy={busy}
       locale={locale}
       t={t}

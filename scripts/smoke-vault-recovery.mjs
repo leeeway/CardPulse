@@ -1483,6 +1483,7 @@ try {
         ...finalWorkspace.transactions,
         ...makePageTransactions('BATCH', 120, 'HKD'),
         ...makePageTransactions('OTHER', 1, 'CNY'),
+        ...makePageTransactions('SECOND', 55, 'CNY'),
         ...makePageTransactions('PREVIEW', 27, 'CNY'),
       ],
     },
@@ -1497,17 +1498,28 @@ try {
   const paginationPreviewSearch = paginationPreview.getByRole('searchbox', { name: '按商户与描述搜索' });
   const paginationPreviewCurrency = paginationPreview.getByRole('combobox', { name: '币种', exact: true });
   const paginationPreviewPager = paginationPreview.getByRole('navigation', { name: '草稿交易分页' });
+  const secondBatchQuery = 'SYNTHETIC PAGE SECOND';
   await button('选中全部交易').click();
+  await paginationPreviewSearch.fill(secondBatchQuery);
+  await button('取消筛选结果的勾选').click();
   await paginationPreviewSearch.fill('SYNTHETIC PAGE PREVIEW');
   await paginationPreviewCurrency.selectOption('CNY');
   await hiddenSelected(121).click();
+  await button('取消全部隐藏勾选').click();
+  await button('返回筛选结果').click();
+  await paginationPreviewSearch.fill(secondBatchQuery);
+  await button('全选筛选结果').click();
+  await paginationPreviewSearch.fill('SYNTHETIC PAGE PREVIEW');
+  await hiddenSelected(55).click();
   await button('取消全部隐藏勾选').click();
   await button('返回筛选结果').click();
   await paginationPreviewPager.getByRole('button', { name: '下一页', exact: true }).click();
   await choose('SYNTHETIC PAGE PREVIEW 27').uncheck();
   await expect(pending()).toHaveText('待恢复 26 笔交易');
   await batchHistory().locator('summary').click();
-  await historyBatch('可撤销', allBatch(121)).click();
+  const openLargeBatch = historyBatch('可撤销', allBatch(121));
+  const openSecondBatch = historyBatch('可撤销', allBatch(55));
+  await openLargeBatch.click();
 
   const largeBatch = page.getByRole('dialog', { name: '批次交易明细', exact: true });
   const largeBatchSearch = largeBatch.getByRole('searchbox', { name: '在批次中搜索商户与描述' });
@@ -1554,7 +1566,45 @@ try {
     await expect(largeBatchPager).toContainText('第 2 / 2 页');
     await expect(largeBatchPager).toContainText('第 101–120 笔，共 120 笔');
   }
-  await largeBatch.getByRole('button', { name: '返回批量取消历史', exact: true }).click();
+  const closeBatch = largeBatch.getByRole('button', { name: '返回批量取消历史', exact: true });
+  await largeBatch.getByLabel('最低金额', { exact: true }).fill('20.00');
+  await expect(pageSizeControl).toHaveValue('100');
+  await expect(largeBatchSort).toHaveValue('amountDesc');
+  await expect(largeBatchPager).toContainText('第 1 / 2 页');
+  await expect(largeBatchPager).toContainText('第 1–100 笔，共 101 笔');
+  const nextLargeBatchPage = largeBatchPager.getByRole('button', { name: '下一页', exact: true });
+  await nextLargeBatchPage.click();
+  await expect(largeBatchPager).toContainText('第 101–101 笔，共 101 笔');
+  await largeBatch.getByRole('button', { name: '清空全部筛选', exact: true }).click();
+  await expect(pageSizeControl).toHaveValue('100');
+  await expect(largeBatchSort).toHaveValue('amountDesc');
+  await expect(largeBatchPager).toContainText('第 1 / 2 页');
+  await expect(largeBatchPager).toContainText('第 1–100 笔，共 121 笔');
+  await nextLargeBatchPage.click();
+  await expect(largeBatchPager).toContainText('第 101–121 笔，共 121 笔');
+  await closeBatch.click();
+
+  await openLargeBatch.click();
+  await expect(pageSizeControl).toHaveValue('100');
+  await expect(largeBatchPager).toContainText('第 1 / 2 页');
+  await expect(largeBatchPager).toContainText('第 1–100 笔，共 121 笔');
+  await closeBatch.click();
+  await openSecondBatch.click();
+  await expect(pageSizeControl).toHaveValue('100');
+  await expect(largeBatchPager).toContainText('第 1 / 1 页');
+  await expect(largeBatchPager).toContainText('第 1–55 笔，共 55 笔');
+  await expect(largeBatchSort).toHaveValue('amountDesc');
+  await pageSizeControl.selectOption('50');
+  await nextLargeBatchPage.click();
+  await expect(largeBatchPager).toContainText('第 51–55 笔，共 55 笔');
+  await closeBatch.focus();
+  await page.keyboard.press('Escape');
+  await expect(largeBatch).toBeHidden();
+  await openLargeBatch.click();
+  await expect(pageSizeControl).toHaveValue('50');
+  await expect(largeBatchPager).toContainText('第 1 / 3 页');
+  await expect(largeBatchPager).toContainText('第 1–50 笔，共 121 笔');
+  await closeBatch.click();
   await expect(paginationPreviewSearch).toHaveValue('SYNTHETIC PAGE PREVIEW');
   await expect(paginationPreviewCurrency).toHaveValue('CNY');
   await expect(paginationPreviewPager).toContainText('第 26–27 笔，共 27 笔');
@@ -1572,7 +1622,7 @@ try {
       .map(({ id }) => id),
     makePageTransactions('PREVIEW', 26, 'CNY').map(({ id }) => id),
   );
-  console.log('PASS: batch page sizes, direct jumps, preserved preview, and manual save.');
+  console.log('PASS: batch page sizes, direct jumps, retention across batches and filters, preserved preview, and manual save.');
   completed = true;
 } finally {
   if (app) {
