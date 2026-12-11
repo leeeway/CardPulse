@@ -1115,9 +1115,9 @@ footer a {
   padding-inline-start: 1.5em;
 }
 .modal-content.recovery-history-batch {
-  max-width: 620px;
+  max-width: 680px;
   max-height: calc(100dvh - 32px);
-  padding: clamp(16px, 4vw, 26px);
+  padding: clamp(14px, 3vw, 18px);
 }
 .recovery-history-batch[open] {
   display: flex;
@@ -1126,9 +1126,17 @@ footer a {
 }
 .recovery-history-batch .modal-header {
   flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.recovery-history-batch .recovery-transaction-filters {
+  margin-block: 4px;
 }
 .recovery-history-batch .recovery-transaction-filters > .field {
+  gap: 4px;
   margin: 0;
+}
+.recovery-history-batch .recovery-transaction-filters :is(input, select) {
+  padding: 5px 8px;
 }
 .recovery-history-batch-results {
   display: flex;
@@ -1165,8 +1173,20 @@ footer a {
 .recovery-history-batch td:nth-child(2) {
   white-space: nowrap;
 }
-.recovery-history-batch nav {
+.recovery-history-batch nav.transaction-pagination {
+  display: flex;
+  flex-wrap: wrap;
   flex-shrink: 0;
+  margin: 8px 0 0;
+}
+.recovery-history-batch .transaction-page-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 9px;
+}
+.recovery-history-batch .transaction-page-controls {
+  justify-content: flex-start;
 }
 .recovery-transaction-list {
   list-style: none;

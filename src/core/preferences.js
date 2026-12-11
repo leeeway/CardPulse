@@ -2,7 +2,7 @@ import { REMINDER_INTERVALS } from './backup-reminder.js';
 import { IDLE_LOCK_MINUTES } from './idle-lock.js';
 export const LOCALES = ['zh-CN', 'zh-TW'];
 export const THEMES = ['navy', 'light', 'ruby', 'jade'];
-export const MAC_PULSE_PAGE_SIZES = [25, 50, 100];
+export const TRANSACTION_PAGE_SIZES = [25, 50, 100];
 export const RECOVERY_BATCH_SORT = {
   ORIGINAL: 'original',
   DATE_ASC: 'dateAsc',
@@ -11,7 +11,7 @@ export const RECOVERY_BATCH_SORT = {
   AMOUNT_DESC: 'amountDesc',
 };
 const normalizeMacPulsePageSize = (size) =>
-  MAC_PULSE_PAGE_SIZES.includes(size) ? size : MAC_PULSE_PAGE_SIZES[0];
+  TRANSACTION_PAGE_SIZES.includes(size) ? size : TRANSACTION_PAGE_SIZES[0];
 const normalizeRecoveryBatchSort = (sort) =>
   Object.values(RECOVERY_BATCH_SORT).includes(sort) ? sort : RECOVERY_BATCH_SORT.ORIGINAL;
 
@@ -24,7 +24,7 @@ export function readPreferences(
     theme: 'navy',
     backupReminderDays: 7,
     idleLockMinutes: 0,
-    macPulsePageSize: MAC_PULSE_PAGE_SIZES[0],
+    macPulsePageSize: TRANSACTION_PAGE_SIZES[0],
     recoveryBatchSort: RECOVERY_BATCH_SORT.ORIGINAL,
   };
   try {

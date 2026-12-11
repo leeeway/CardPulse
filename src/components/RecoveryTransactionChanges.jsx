@@ -2,10 +2,11 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
-import { RECOVERY_BATCH_SORT } from '../core/preferences.js';
+import { RECOVERY_BATCH_SORT, TRANSACTION_PAGE_SIZES } from '../core/preferences.js';
 import { cents } from '../core/reconciliation.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
 import { changedTransactionFields } from '../core/recovery-draft.js';
+import BatchTransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
 const EMPTY_AMOUNT_FILTER = { currency: '', minimum: '', maximum: '' };
@@ -520,6 +521,7 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
   const [card, setCard] = useState('');
   const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(TRANSACTION_PAGE_SIZES[0]);
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog.showModal();
@@ -569,7 +571,7 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
   }, [matches, sort]);
   const resultsLabel = hasStructuredFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
-  const start = page * PAGE_SIZE;
+  const start = page * pageSize;
   const goToPage = (nextPage) => {
     setPage(nextPage);
     tableScroll.current.scrollTop = 0;
@@ -693,7 +695,7 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
               </tr>
             </thead>
             <tbody>
-              {orderedMatches.slice(start, start + PAGE_SIZE).map((transaction) => {
+              {orderedMatches.slice(start, start + pageSize).map((transaction) => {
                 const date = transactionDate(transaction);
                 return (
                   <tr key={transaction.id}>
@@ -709,13 +711,25 @@ function HiddenClearBatchDialog({ batch, changes, sortBy, onSortChange, onClose,
           <p className="muted small">{t('未找到匹配的交易记录')}</p>
         )}
       </div>
-      <TransactionPagination
-        label={t('批次交易分页')}
-        page={page}
-        total={matches.length}
-        t={t}
-        onPageChange={goToPage}
-      />
+      {matches.length > 0 && (
+        <BatchTransactionPagination
+          label={t('批次交易分页')}
+          page={page}
+          pageCount={Math.ceil(matches.length / pageSize)}
+          pageSize={pageSize}
+          range={t('第 {start}–{end} 笔，共 {count} 笔', {
+            start: start + 1,
+            end: Math.min(start + pageSize, matches.length),
+            count: matches.length,
+          })}
+          onPageChange={goToPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            goToPage(0);
+          }}
+          t={t}
+        />
+      )}
     </dialog>
   );
 }

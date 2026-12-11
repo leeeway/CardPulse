@@ -9,7 +9,7 @@ import { encryptData } from '../src/core/crypto.js';
 import { decryptWorkspace, parseBackup, serializeBackup } from '../src/core/backup.js';
 import { getHongKongDate } from '../src/core/rewards.js';
 import { emptyWorkspace } from '../src/core/workspace.js';
-import { decryptRecoveryDraft } from '../src/core/recovery-draft.js';
+import { createDraftSession, decryptRecoveryDraft } from '../src/core/recovery-draft.js';
 import { confirmStatementImport } from '../tests/browser/import-preview.js';
 
 const profile = await realpath(await mkdtemp(join(tmpdir(), 'cardpulse-vault-recovery-')));
@@ -837,7 +837,9 @@ try {
   await redoPageBatch.click();
   await expect(batchSort).toHaveValue('amountDesc');
   await expect(batchRow('SYNTHETIC KEEP ORIGINAL CLASSIFICATION', date, '+30.00 HKD')).toBeVisible();
-  await expect(batchPager).toHaveCount(0);
+  await expect(batchPager).toContainText('第 1 / 1 页');
+  await expect(batchPager).toContainText('第 1–1 笔，共 1 笔');
+  await expect(batchPager.getByRole('spinbutton', { name: '跳到页码' })).toHaveCount(0);
   await batchSearch.fill('original');
   await expect(batchDialog.getByText('搜索结果 1 笔交易', { exact: true })).toBeVisible();
   await batchFrom.fill(previousDate);
@@ -1456,6 +1458,121 @@ try {
   assert.deepEqual(await readFile(draftFileFor(finalVault)), damagedDraft);
   assert.deepEqual(await readFile(vaultFile), finalVault);
   console.log('PASS: encrypted workspace and form drafts, password rotation, preview, restore, and discard.');
+
+  await app.close();
+  app = null;
+  const makePageTransactions = (prefix, count, currency) =>
+    Array.from({ length: count }, (_, index) => {
+      const number = index + 1;
+      return {
+        id: `synthetic-page-${prefix}-${number}`,
+        description: `SYNTHETIC PAGE ${prefix} ${number}`,
+        day: date,
+        amount: number.toFixed(2),
+        currency,
+        direction: 'debit',
+        bankId: 'hsbc',
+        ruleId: 'hsbc_pulse',
+      };
+    });
+  const draftSession = await createDraftSession(parseBackup(finalVault.toString()), nextPassword);
+  const paginationDraft = await draftSession.encrypt({
+    workspace: {
+      ...finalWorkspace,
+      transactions: [
+        ...finalWorkspace.transactions,
+        ...makePageTransactions('BATCH', 120, 'HKD'),
+        ...makePageTransactions('OTHER', 1, 'CNY'),
+        ...makePageTransactions('PREVIEW', 27, 'CNY'),
+      ],
+    },
+    rateDraft: null,
+    campaignDraft: null,
+  });
+  await writeFile(draftFileFor(finalVault), serializeBackup(paginationDraft));
+  app = await launch();
+  page = await app.firstWindow();
+  await unlock(nextPassword);
+  const paginationPreview = preview();
+  const paginationPreviewSearch = paginationPreview.getByRole('searchbox', { name: '按商户与描述搜索' });
+  const paginationPreviewCurrency = paginationPreview.getByRole('combobox', { name: '币种', exact: true });
+  const paginationPreviewPager = paginationPreview.getByRole('navigation', { name: '草稿交易分页' });
+  await button('选中全部交易').click();
+  await paginationPreviewSearch.fill('SYNTHETIC PAGE PREVIEW');
+  await paginationPreviewCurrency.selectOption('CNY');
+  await hiddenSelected(121).click();
+  await button('取消全部隐藏勾选').click();
+  await button('返回筛选结果').click();
+  await paginationPreviewPager.getByRole('button', { name: '下一页', exact: true }).click();
+  await choose('SYNTHETIC PAGE PREVIEW 27').uncheck();
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
+  await batchHistory().locator('summary').click();
+  await historyBatch('可撤销', allBatch(121)).click();
+
+  const largeBatch = page.getByRole('dialog', { name: '批次交易明细', exact: true });
+  const largeBatchSearch = largeBatch.getByRole('searchbox', { name: '在批次中搜索商户与描述' });
+  const largeBatchCurrency = largeBatch.getByRole('combobox', { name: '币种', exact: true });
+  const largeBatchSort = largeBatch.getByRole('combobox', { name: '排序' });
+  const largeBatchPager = largeBatch.getByRole('navigation', { name: '批次交易分页' });
+  const pageSizeControl = largeBatchPager.getByRole('combobox', { name: '每页笔数' });
+  const jump = largeBatchPager.getByRole('spinbutton', { name: '跳到页码' });
+  const jumpButton = largeBatchPager.getByRole('button', { name: '跳转', exact: true });
+  const largeBatchRows = largeBatch.locator('tbody tr');
+  await largeBatchSearch.fill('SYNTHETIC PAGE BATCH');
+  await largeBatchCurrency.selectOption('HKD');
+  await largeBatchSort.selectOption({ label: '原币金额（降序）' });
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(840, 640));
+  await expect(largeBatchPager).toBeInViewport({ ratio: 1 });
+  await expect(largeBatchRows.first()).toBeInViewport({ ratio: 1 });
+  await expect(pageSizeControl.locator('option')).toHaveText(['25 笔', '50 笔', '100 笔']);
+  await expect(pageSizeControl).toHaveValue('25');
+
+  for (const [size, pageCount] of [[25, 5], [50, 3], [100, 2]]) {
+    if (size !== 25) await pageSizeControl.selectOption(String(size));
+    await expect(largeBatchPager).toContainText(`第 1 / ${pageCount} 页`);
+    await expect(largeBatchPager).toContainText(`第 1–${size} 笔，共 120 笔`);
+    await expect(largeBatchRows).toHaveCount(size);
+    await expect(largeBatchRows.first()).toContainText('SYNTHETIC PAGE BATCH 120');
+    await expect(largeBatchSearch).toHaveValue('SYNTHETIC PAGE BATCH');
+    await expect(largeBatchCurrency).toHaveValue('HKD');
+    await expect(largeBatchSort).toHaveValue('amountDesc');
+    await expect(jump).toHaveValue('1');
+    await expect(jump).toHaveAttribute('max', String(pageCount));
+    await jump.fill(String(pageCount));
+    if (size === 25) await jump.press('Enter');
+    else await jumpButton.click();
+    await expect(largeBatchPager).toContainText(`第 ${pageCount} / ${pageCount} 页`);
+    await expect(largeBatchPager).toContainText('第 101–120 笔，共 120 笔');
+    await expect(largeBatchRows).toHaveCount(20);
+    await expect(largeBatchRows.first()).toContainText('SYNTHETIC PAGE BATCH 20');
+    await expect(jump).toHaveValue(String(pageCount));
+  }
+  for (const invalid of ['0', '3', '1.5', '']) {
+    await jump.fill(invalid);
+    await jumpButton.click();
+    assert.equal(await jump.evaluate((input) => input.validity.valid), false);
+    await expect(largeBatchPager).toContainText('第 2 / 2 页');
+    await expect(largeBatchPager).toContainText('第 101–120 笔，共 120 笔');
+  }
+  await largeBatch.getByRole('button', { name: '返回批量取消历史', exact: true }).click();
+  await expect(paginationPreviewSearch).toHaveValue('SYNTHETIC PAGE PREVIEW');
+  await expect(paginationPreviewCurrency).toHaveValue('CNY');
+  await expect(paginationPreviewPager).toContainText('第 26–27 笔，共 27 笔');
+  await expect(choose('SYNTHETIC PAGE PREVIEW 26')).toBeChecked();
+  await expect(choose('SYNTHETIC PAGE PREVIEW 27')).not.toBeChecked();
+  await expect(pending()).toHaveText('待恢复 26 笔交易');
+  await button('恢复草稿').click();
+  await expect(paginationPreview).toBeHidden();
+  assert.deepEqual(await readFile(vaultFile), finalVault);
+  await submitSave(nextPassword);
+  await expect(dialog()).toBeHidden();
+  const savedPaginationWorkspace = await readSaved(vaultFile, nextPassword);
+  assert.deepEqual(
+    savedPaginationWorkspace.transactions.filter(({ id }) => id.startsWith('synthetic-page-'))
+      .map(({ id }) => id),
+    makePageTransactions('PREVIEW', 26, 'CNY').map(({ id }) => id),
+  );
+  console.log('PASS: batch page sizes, direct jumps, preserved preview, and manual save.');
   completed = true;
 } finally {
   if (app) {
