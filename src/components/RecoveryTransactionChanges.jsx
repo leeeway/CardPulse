@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
-import { RECOVERY_BATCH_SORT, TRANSACTION_PAGE_SIZES } from '../core/preferences.js';
+import { RECOVERY_BATCH_SORT } from '../core/preferences.js';
 import { cents } from '../core/reconciliation.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
 import { changedTransactionFields } from '../core/recovery-draft.js';
@@ -949,6 +949,8 @@ export default function RecoveryTransactionChanges({
   allSelected,
   onSelect,
   onToggleAll,
+  batchPageSize,
+  onBatchPageSizeChange,
   batchSortBy,
   onBatchSortChange,
   busy,
@@ -961,7 +963,6 @@ export default function RecoveryTransactionChanges({
   const [hiddenReviewOpen, setHiddenReviewOpen] = useState(false);
   const [hiddenClearHistory, setHiddenClearHistory] = useState({ undo: [], redo: [] });
   const [hiddenHistoryOpen, setHiddenHistoryOpen] = useState(false);
-  const [batchPageSize, setBatchPageSize] = useState(TRANSACTION_PAGE_SIZES[0]);
   const [activeGroup, setActiveGroup] = useState(() => GROUPS.find(([key]) => changes[key].length)[0]);
   const [page, setPage] = useState(0);
   const [search, setSearch] = useState('');
@@ -1114,7 +1115,7 @@ export default function RecoveryTransactionChanges({
       sortBy={batchSortBy}
       onSortChange={onBatchSortChange}
       pageSize={batchPageSize}
-      onPageSizeChange={setBatchPageSize}
+      onPageSizeChange={onBatchPageSizeChange}
       busy={busy}
       locale={locale}
       t={t}

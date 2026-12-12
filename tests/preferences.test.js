@@ -12,6 +12,7 @@ it('语言及配色可恢复，无效或禁用存储使用安全默认值', () =
     backupReminderDays: 7,
     idleLockMinutes: 0,
     macPulsePageSize: 25,
+    recoveryBatchPageSize: 25,
     recoveryBatchSort: 'original',
   });
   assert.equal(
@@ -46,6 +47,7 @@ it('语言及配色可恢复，无效或禁用存储使用安全默认值', () =
     backupReminderDays: 7,
     idleLockMinutes: 0,
     macPulsePageSize: 25,
+    recoveryBatchPageSize: 25,
     recoveryBatchSort: 'original',
   });
 });
@@ -106,6 +108,25 @@ it('批次排序偏好仅保存有效排序，旧偏好沿用批次原顺序', (
     assert.equal(preferences.recoveryBatchSort, expected);
     assert.equal(Object.hasOwn(preferences, 'batchPage'), false);
     assert.equal(Object.hasOwn(preferences, 'batchFilters'), false);
+  }
+});
+it('批次每页笔数独立于 Mac Pulse 保存，旧偏好沿用 25 笔', () => {
+  let saved;
+  const storage = {
+    getItem: () => saved,
+    setItem: (_key, value) => (saved = value),
+  };
+  const validSizes = [25, 50, 100];
+  for (const size of [...validSizes, undefined, null, 0, 75, '50']) {
+    const expected = validSizes.includes(size) ? size : 25;
+    saved = JSON.stringify({ macPulsePageSize: 100, recoveryBatchPageSize: size });
+    const previous = readPreferences(storage);
+    assert.equal(previous.recoveryBatchPageSize, expected);
+    savePreferences({ ...previous, recoveryBatchPageSize: size, batchPage: 2 }, storage);
+    const restored = readPreferences(storage);
+    assert.equal(restored.recoveryBatchPageSize, expected);
+    assert.equal(restored.macPulsePageSize, 100);
+    assert.equal(Object.hasOwn(JSON.parse(saved), 'batchPage'), false);
   }
 });
 it('翻译动态文案和诊断信息，不更改商户原始文本', () => {

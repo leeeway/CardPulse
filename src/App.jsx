@@ -2149,6 +2149,10 @@ export default function App() {
           error={recoveryError}
           busy={vaultBusy}
           onAction={resolveRecovery}
+          batchPageSize={preferences.recoveryBatchPageSize}
+          onBatchPageSizeChange={(size) =>
+            setPreferences((previous) => ({ ...previous, recoveryBatchPageSize: size }))
+          }
           batchSortBy={preferences.recoveryBatchSort}
           onBatchSortChange={(sort) =>
             setPreferences((previous) => ({ ...previous, recoveryBatchSort: sort }))

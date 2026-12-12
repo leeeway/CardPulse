@@ -425,6 +425,8 @@ try {
   const initialPager = initialBatch.getByRole('navigation', { name: '批次交易分页' });
   await initialPager.getByRole('button', { name: '下一页', exact: true }).click();
   await expect(initialPager).toContainText('第 26–29 笔，共 29 笔');
+  await initialPager.getByRole('combobox', { name: '每页笔数' }).selectOption('50');
+  await expect(initialPager).toContainText('第 1–29 笔，共 29 笔');
   await app.close();
   app = null;
   app = await launch();
@@ -434,22 +436,32 @@ try {
   await unlock(nextPassword);
   const restartedBatch = await openLargeRecoveryBatch();
   const restartedSort = restartedBatch.getByRole('combobox', { name: '排序', exact: true });
+  const restartedPager = restartedBatch.getByRole('navigation', { name: '批次交易分页' });
+  const restartedPageSize = restartedPager.getByRole('combobox', { name: '每页笔数' });
   await expect(restartedSort).toHaveValue('amountAsc');
-  await expect(restartedBatch.getByRole('navigation', { name: '批次交易分页' }))
-    .toContainText('第 1–25 笔，共 29 笔');
+  await expect(restartedPageSize).toHaveValue('50');
+  await expect(restartedPager).toContainText('第 1 / 1 页');
+  await expect(restartedPager).toContainText('第 1–29 笔，共 29 笔');
+  await expect(restartedBatch.locator('tbody tr')).toHaveCount(29);
   const firstRestartedRow = restartedBatch.locator('tbody tr').first();
   await expect(firstRestartedRow).toHaveAccessibleName(`SYNTHETIC REMOVED TRANSACTION ${date} −15.00 HKD`);
   await restartedBatch.getByRole('searchbox', { name: '在批次中搜索商户与描述' }).fill('backup');
   await expect(restartedSort).toHaveValue('amountAsc');
+  await expect(restartedPageSize).toHaveValue('50');
+  await expect(restartedPager).toContainText('第 1–1 笔，共 1 笔');
   await expect(firstRestartedRow).toHaveAccessibleName(`SYNTHETIC BACKUP TRANSACTION ${date} +12.34 HKD`);
   await restartedBatch.getByRole('button', { name: '清空全部筛选', exact: true }).click();
   await expect(restartedSort).toHaveValue('amountAsc');
+  await expect(restartedPageSize).toHaveValue('50');
+  await expect(restartedPager).toContainText('第 1–29 笔，共 29 笔');
   await expect(firstRestartedRow).toHaveAccessibleName(`SYNTHETIC REMOVED TRANSACTION ${date} −15.00 HKD`);
+  await restartedPageSize.selectOption('25');
+  await expect(restartedPager).toContainText('第 1–25 笔，共 29 笔');
   await restartedSort.selectOption({ label: '批次原顺序' });
   await restartedBatch.getByRole('button', { name: '返回批量取消历史', exact: true }).click();
   await preview().getByRole('button', { name: '返回锁定', exact: true }).click();
   await unlock(nextPassword);
-  console.log('PASS: batch sort survives app quit and unlock, starts at page one, and stays active when filters change.');
+  console.log('PASS: batch sort and page size survive app quit and unlock, start at page one, and stay active when filters change.');
 
   await expect(preview()).toContainText('未应用的汇率输入 0.97');
   await expect(preview()).toContainText('未提交的活动表单 SYNTHETIC DRAFT FORM');
@@ -1537,6 +1549,7 @@ try {
   await expect(largeBatchPager).toBeInViewport({ ratio: 1 });
   await expect(largeBatchRows.first()).toBeInViewport({ ratio: 1 });
   await expect(pageSizeControl.locator('option')).toHaveText(['25 笔', '50 笔', '100 笔']);
+  await pageSizeControl.selectOption('25');
   await expect(pageSizeControl).toHaveValue('25');
 
   for (const [size, pageCount] of [[25, 5], [50, 3], [100, 2]]) {

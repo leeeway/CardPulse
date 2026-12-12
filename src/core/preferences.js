@@ -10,7 +10,7 @@ export const RECOVERY_BATCH_SORT = {
   AMOUNT_ASC: 'amountAsc',
   AMOUNT_DESC: 'amountDesc',
 };
-const normalizeMacPulsePageSize = (size) =>
+const normalizeTransactionPageSize = (size) =>
   TRANSACTION_PAGE_SIZES.includes(size) ? size : TRANSACTION_PAGE_SIZES[0];
 const normalizeRecoveryBatchSort = (sort) =>
   Object.values(RECOVERY_BATCH_SORT).includes(sort) ? sort : RECOVERY_BATCH_SORT.ORIGINAL;
@@ -25,6 +25,7 @@ export function readPreferences(
     backupReminderDays: 7,
     idleLockMinutes: 0,
     macPulsePageSize: TRANSACTION_PAGE_SIZES[0],
+    recoveryBatchPageSize: TRANSACTION_PAGE_SIZES[0],
     recoveryBatchSort: RECOVERY_BATCH_SORT.ORIGINAL,
   };
   try {
@@ -39,7 +40,8 @@ export function readPreferences(
       idleLockMinutes: IDLE_LOCK_MINUTES.includes(value?.idleLockMinutes)
         ? value.idleLockMinutes
         : defaults.idleLockMinutes,
-      macPulsePageSize: normalizeMacPulsePageSize(value?.macPulsePageSize),
+      macPulsePageSize: normalizeTransactionPageSize(value?.macPulsePageSize),
+      recoveryBatchPageSize: normalizeTransactionPageSize(value?.recoveryBatchPageSize),
       recoveryBatchSort: normalizeRecoveryBatchSort(value?.recoveryBatchSort),
     };
   } catch {
@@ -62,7 +64,8 @@ export function savePreferences(preferences, storage) {
         idleLockMinutes: IDLE_LOCK_MINUTES.includes(preferences.idleLockMinutes)
           ? preferences.idleLockMinutes
           : 0,
-        macPulsePageSize: normalizeMacPulsePageSize(preferences.macPulsePageSize),
+        macPulsePageSize: normalizeTransactionPageSize(preferences.macPulsePageSize),
+        recoveryBatchPageSize: normalizeTransactionPageSize(preferences.recoveryBatchPageSize),
         recoveryBatchSort: normalizeRecoveryBatchSort(preferences.recoveryBatchSort),
       }),
     );
