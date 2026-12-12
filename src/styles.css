@@ -1149,7 +1149,7 @@ footer a {
 .recovery-history-batch-results > p {
   margin: 0;
 }
-.recovery-history-batch-sort {
+.recovery-history-batch-control {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1166,11 +1166,11 @@ footer a {
   position: sticky;
   top: 0;
 }
-.recovery-history-batch td:first-child {
+.recovery-history-batch td:nth-child(2) {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.recovery-history-batch td:nth-child(2) {
+.recovery-history-batch :is(th:first-child, td:nth-child(3)) {
   white-space: nowrap;
 }
 .recovery-history-batch nav.transaction-pagination {

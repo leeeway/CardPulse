@@ -521,6 +521,7 @@ function HiddenClearBatchDialog({
   const [to, setTo] = useState('');
   const [bank, setBank] = useState('');
   const [card, setCard] = useState('');
+  const [changeType, setChangeType] = useState('');
   const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
   const [page, setPage] = useState(0);
   useEffect(() => {
@@ -528,34 +529,38 @@ function HiddenClearBatchDialog({
     dialog.showModal();
     return () => dialog.close();
   }, []);
-  const transactions = useMemo(() => {
+  const entries = useMemo(() => {
     const ids = new Set(batch.ids);
-    return GROUPS.flatMap(([group]) => changes[group]
+    return GROUPS.flatMap(([group, , kind]) => changes[group]
       .filter((row) => ids.has(transactionId(group, row)))
-      .map((row) => group === 'changed' ? row.after : row));
+      .map((row) => ({ group, kind, transaction: group === 'changed' ? row.after : row })));
   }, [batch, changes]);
-  const bankCards = useMemo(() => transactionBankCards(transactions), [transactions]);
+  const bankCards = useMemo(
+    () => transactionBankCards(entries.map(({ transaction }) => transaction)),
+    [entries],
+  );
   const query = search.trim().toLowerCase();
   const dateError = transactionDateRangeError(from, to);
   const minimumCents = parseAmountBound(minimum);
   const maximumCents = parseAmountBound(maximum);
   const amountError = transactionAmountRangeError(minimumCents, maximumCents);
-  const hasStructuredFilters = Boolean(from || to || bank || card || currency) ||
+  const hasStructuredFilters = Boolean(changeType || from || to || bank || card || currency) ||
     minimumCents !== null || maximumCents !== null;
   const matches = useMemo(() => {
     if (dateError || amountError) return [];
-    if (!query && !hasStructuredFilters) return transactions;
+    if (!query && !hasStructuredFilters) return entries;
     const matchesBankCard = bankCardMatcher(bank, card);
     const matchesAmount = currencyAmountMatcher(currency, minimumCents, maximumCents);
-    return transactions.filter((transaction) =>
+    return entries.filter(({ group, transaction }) =>
+      (!changeType || group === changeType) &&
       isInTransactionDateRange(transaction, from, to) &&
       matchesBankCard(transaction) &&
       matchesAmount(transaction) &&
       (!query || transaction.description.toLowerCase().includes(query)),
     );
   }, [
-    amountError, bank, card, currency, dateError, from, hasStructuredFilters,
-    maximumCents, minimumCents, query, to, transactions,
+    amountError, bank, card, changeType, currency, dateError, entries, from,
+    hasStructuredFilters, maximumCents, minimumCents, query, to,
   ]);
   const sort = BATCH_SORTS[sortBy];
   const orderedMatches = useMemo(() => {
@@ -563,12 +568,12 @@ function HiddenClearBatchDialog({
     const sortKey = sort.column === 'date' ? transactionDate : signedTransactionCents;
     const direction = sort.direction === 'ascending' ? 1 : -1;
     return matches
-      .map((transaction) => ({ transaction, key: sortKey(transaction) }))
+      .map((entry) => ({ entry, key: sortKey(entry.transaction) }))
       .sort((left, right) => {
         if (left.key === right.key) return 0;
         return left.key < right.key ? -direction : direction;
       })
-      .map(({ transaction }) => transaction);
+      .map(({ entry }) => entry);
   }, [matches, sort]);
   const resultsLabel = hasStructuredFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
@@ -583,6 +588,7 @@ function HiddenClearBatchDialog({
     setTo('');
     setBank('');
     setCard('');
+    setChangeType('');
     setAmountFilter(EMPTY_AMOUNT_FILTER);
     goToPage(0);
     searchInput.current.focus();
@@ -658,7 +664,22 @@ function HiddenClearBatchDialog({
         <p className="muted small" aria-live="polite" aria-atomic="true">
           {t(resultsLabel, { count: matches.length })}
         </p>
-        <label className="recovery-history-batch-sort small">
+        <label className="recovery-history-batch-control small">
+          <span className="muted">{t('变更类型')}</span>
+          <select
+            value={changeType}
+            onChange={(event) => {
+              setChangeType(event.target.value);
+              goToPage(0);
+            }}
+          >
+            <option value="">{t('全部类型')}</option>
+            {GROUPS.map(([group, , kind]) => (
+              <option key={group} value={group}>{t(kind)}</option>
+            ))}
+          </select>
+        </label>
+        <label className="recovery-history-batch-control small">
           <span className="muted">{t('排序')}</span>
           <select
             value={sortBy}
@@ -675,7 +696,7 @@ function HiddenClearBatchDialog({
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={!(search || from || to || bank || card || currency || minimum || maximum)}
+          disabled={!(search || changeType || from || to || bank || card || currency || minimum || maximum)}
           onClick={resetFilters}
         >
           {t('清空全部筛选')}
@@ -686,6 +707,7 @@ function HiddenClearBatchDialog({
           <table>
             <thead>
               <tr>
+                <th scope="col">{t('变更类型')}</th>
                 <th scope="col">{t('商户与描述')}</th>
                 <th scope="col" aria-sort={sort.column === 'date' ? sort.direction : undefined}>
                   {t('交易日期')}
@@ -696,10 +718,11 @@ function HiddenClearBatchDialog({
               </tr>
             </thead>
             <tbody>
-              {orderedMatches.slice(start, start + pageSize).map((transaction) => {
+              {orderedMatches.slice(start, start + pageSize).map(({ kind, transaction }) => {
                 const date = transactionDate(transaction);
                 return (
                   <tr key={transaction.id}>
+                    <td>{t(kind)}</td>
                     <td>{transaction.description}</td>
                     <td><time dateTime={date}>{date}</time></td>
                     <td className="amount">{transactionAmount(transaction)}</td>
