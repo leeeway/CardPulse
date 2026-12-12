@@ -552,6 +552,11 @@ try {
   const clearBatchAmounts = batchDialog.getByRole('button', { name: '清空币种和金额筛选', exact: true });
   const clearAllBatchFilters = batchDialog.getByRole('button', { name: '清空全部筛选', exact: true });
   const batchChangeType = batchDialog.getByRole('combobox', { name: '变更类型', exact: true });
+  const expectBatchTypeCounts = (added, changed, removed) =>
+    expect(batchChangeType.getByRole('option')).toHaveText([
+      `全部类型 · ${added + changed + removed} 笔`,
+      `新增 · ${added} 笔`, `修改 · ${changed} 笔`, `删除 · ${removed} 笔`,
+    ]);
   const batchSort = batchDialog.getByRole('combobox', { name: '排序', exact: true });
   const batchDateHeader = batchDialog.getByRole('columnheader', { name: '交易日期', exact: true });
   const batchAmountHeader = batchDialog.getByRole('columnheader', { name: '原币金额', exact: true });
@@ -619,25 +624,30 @@ try {
   await expect(batchRow('SYNTHETIC BACKUP TRANSACTION', date, '+12.34 HKD')).toBeVisible();
   await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toHaveCount(0);
-  await expect(batchChangeType.getByRole('option')).toHaveText(['全部类型', '新增', '修改', '删除']);
-  await batchChangeType.selectOption({ label: '删除' });
+  await expectBatchTypeCounts(25, 2, 2);
+  await batchChangeType.selectOption({ label: '删除 · 2 笔' });
   await expect(batchResults).toHaveText('筛选结果 2 笔交易');
+  await expectBatchTypeCounts(25, 2, 2);
   await expect(batchPager).toContainText('第 1–2 笔，共 2 笔');
   await expect(batchRows.locator('td:first-child')).toHaveText(['删除', '删除']);
   await batchSearch.fill('removed');
   await expect(batchResults).toHaveText('筛选结果 1 笔交易');
+  await expectBatchTypeCounts(0, 0, 1);
   await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
-  await batchChangeType.selectOption({ label: '修改' });
+  await batchChangeType.selectOption({ label: '修改 · 0 笔' });
   await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await expectBatchTypeCounts(0, 0, 1);
   await clearBatchSearch.click();
   await expect(batchResults).toHaveText('筛选结果 2 笔交易');
+  await expectBatchTypeCounts(25, 2, 2);
   await expect(batchRows.locator('td:first-child')).toHaveText(['修改', '修改']);
-  await batchChangeType.selectOption({ label: '新增' });
+  await batchChangeType.selectOption({ label: '新增 · 25 笔' });
   await expect(batchResults).toHaveText('筛选结果 25 笔交易');
   await expect(batchRows.getByRole('cell', { name: '新增', exact: true })).toHaveCount(25);
   await clearAllBatchFilters.click();
   await expect(batchChangeType).toHaveValue('');
   await expect(batchResults).toHaveText('29 笔交易');
+  await expectBatchTypeCounts(25, 2, 2);
   await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
   await batchSearch.fill('  tRaNsAcTiOn  ');
   await expect(batchDialog.getByText('搜索结果 28 笔交易', { exact: true })).toBeVisible();
@@ -659,12 +669,14 @@ try {
 
   await batchTo.fill(previousDate);
   await expect(batchResults).toHaveText('筛选结果 25 笔交易');
+  await expectBatchTypeCounts(25, 0, 0);
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
   await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toHaveCount(0);
   await batchFrom.fill(date);
   await expect(batchDialog.getByRole('alert')).toHaveText('起始日期不能晚于结束日期');
   await expect(batchFrom).toHaveAttribute('aria-invalid', 'true');
   await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await expectBatchTypeCounts(0, 0, 0);
   await batchTo.fill(date);
   await expect(batchDialog.getByRole('alert')).toHaveCount(0);
   await expect(batchResults).toHaveText('筛选结果 3 笔交易');
@@ -686,6 +698,7 @@ try {
   await expect(batchPager).toContainText('第 26–28 笔，共 28 笔');
   await batchBank.selectOption('hsbc');
   await expect(batchResults).toHaveText('筛选结果 26 笔交易');
+  await expectBatchTypeCounts(25, 1, 0);
   await expect(batchPager).toContainText('第 1–25 笔，共 26 笔');
   await expect(batchCard.getByRole('option', { name: '自定义卡片', exact: true })).toHaveCount(0);
   await nextBatchPage.click();
@@ -722,6 +735,7 @@ try {
   await batchMin.fill('23.45');
   await batchMax.fill('23.46');
   await expect(batchResults).toHaveText('筛选结果 25 笔交易');
+  await expectBatchTypeCounts(25, 0, 0);
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
   await expect(batchRow('SYNTHETIC DRAFT TRANSACTION 2', previousDate, '+23.46 HKD')).toBeVisible();
   await batchCurrency.selectOption('CNY');
@@ -729,8 +743,10 @@ try {
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
   await batchCurrency.selectOption('HKD');
   await expect(batchResults).toHaveText('筛选结果 24 笔交易');
+  await expectBatchTypeCounts(24, 0, 0);
   await batchMin.fill('23.46');
   await expect(batchResults).toHaveText('筛选结果 1 笔交易');
+  await expectBatchTypeCounts(1, 0, 0);
   await expect(batchRow('SYNTHETIC DRAFT TRANSACTION 2', previousDate, '+23.46 HKD')).toBeVisible();
   await batchMax.fill('23.45');
   await expect(batchDialog.getByRole('alert')).toHaveText('最低金额不能高于最高金额。');
@@ -1604,7 +1620,7 @@ try {
   }
   const closeBatch = largeBatch.getByRole('button', { name: '返回批量取消历史', exact: true });
   const largeBatchChangeType = largeBatch.getByRole('combobox', { name: '变更类型', exact: true });
-  await largeBatchChangeType.selectOption({ label: '新增' });
+  await largeBatchChangeType.selectOption({ label: '新增 · 120 笔' });
   await expect(largeBatchPager).toContainText('第 1–100 笔，共 120 笔');
   await expect(pageSizeControl).toHaveValue('100');
   await expect(largeBatchSort).toHaveValue('amountDesc');

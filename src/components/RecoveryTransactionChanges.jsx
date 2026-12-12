@@ -544,24 +544,29 @@ function HiddenClearBatchDialog({
   const minimumCents = parseAmountBound(minimum);
   const maximumCents = parseAmountBound(maximum);
   const amountError = transactionAmountRangeError(minimumCents, maximumCents);
-  const hasStructuredFilters = Boolean(changeType || from || to || bank || card || currency) ||
+  const hasOtherFilters = Boolean(from || to || bank || card || currency) ||
     minimumCents !== null || maximumCents !== null;
-  const matches = useMemo(() => {
+  const matchingEntries = useMemo(() => {
     if (dateError || amountError) return [];
-    if (!query && !hasStructuredFilters) return entries;
+    if (!query && !hasOtherFilters) return entries;
     const matchesBankCard = bankCardMatcher(bank, card);
     const matchesAmount = currencyAmountMatcher(currency, minimumCents, maximumCents);
-    return entries.filter(({ group, transaction }) =>
-      (!changeType || group === changeType) &&
+    return entries.filter(({ transaction }) =>
       isInTransactionDateRange(transaction, from, to) &&
       matchesBankCard(transaction) &&
       matchesAmount(transaction) &&
       (!query || transaction.description.toLowerCase().includes(query)),
     );
   }, [
-    amountError, bank, card, changeType, currency, dateError, entries, from,
-    hasStructuredFilters, maximumCents, minimumCents, query, to,
+    amountError, bank, card, currency, dateError, entries, from,
+    hasOtherFilters, maximumCents, minimumCents, query, to,
   ]);
+  const matchingByType = useMemo(() => {
+    const groups = { added: [], changed: [], removed: [] };
+    for (const entry of matchingEntries) groups[entry.group].push(entry);
+    return groups;
+  }, [matchingEntries]);
+  const matches = changeType ? matchingByType[changeType] : matchingEntries;
   const sort = BATCH_SORTS[sortBy];
   const orderedMatches = useMemo(() => {
     if (!sort.column) return matches;
@@ -575,7 +580,7 @@ function HiddenClearBatchDialog({
       })
       .map(({ entry }) => entry);
   }, [matches, sort]);
-  const resultsLabel = hasStructuredFilters ? '筛选结果 {count} 笔交易' :
+  const resultsLabel = changeType || hasOtherFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * pageSize;
   const goToPage = (nextPage) => {
@@ -673,9 +678,19 @@ function HiddenClearBatchDialog({
               goToPage(0);
             }}
           >
-            <option value="">{t('全部类型')}</option>
+            <option value="">
+              {t('{operation} · {count} 笔', {
+                operation: t('全部类型'),
+                count: matchingEntries.length,
+              })}
+            </option>
             {GROUPS.map(([group, , kind]) => (
-              <option key={group} value={group}>{t(kind)}</option>
+              <option key={group} value={group}>
+                {t('{operation} · {count} 笔', {
+                  operation: t(kind),
+                  count: matchingByType[group].length,
+                })}
+              </option>
             ))}
           </select>
         </label>
