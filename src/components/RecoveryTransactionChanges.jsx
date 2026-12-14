@@ -571,7 +571,7 @@ function HiddenClearBatchDialog({
   useLayoutEffect(() => {
     pendingScroll.current?.scrollIntoView({ block: 'start' });
     pendingScroll.current = null;
-  }, [expandedIds]);
+  }, [expandedIds, page, pageSize]);
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog.showModal();
@@ -635,6 +635,7 @@ function HiddenClearBatchDialog({
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * pageSize;
   const pageEntries = orderedMatches.slice(start, start + pageSize);
+  const expandedOnPage = pageEntries.filter(({ transaction }) => expandedIds.has(transaction.id)).length;
   const toggleEntry = (id, row) => {
     const next = new Set(expandedIds);
     if (next.has(id)) next.delete(id);
@@ -646,14 +647,20 @@ function HiddenClearBatchDialog({
   };
   const setPageExpanded = (expanded) => {
     pendingScroll.current = batchTable.current;
-    setExpandedIds(new Set(expanded ? pageEntries.map(({ transaction }) => transaction.id) : []));
+    setExpandedIds((previous) => {
+      const next = new Set(previous);
+      for (const { transaction } of pageEntries) {
+        if (expanded) next.add(transaction.id);
+        else next.delete(transaction.id);
+      }
+      return next;
+    });
   };
   const goToPage = (nextPage) => {
-    setPageExpanded(false);
+    pendingScroll.current = batchTable.current;
     setPage(nextPage);
   };
   const resetResults = () => {
-    setExpandedIds(new Set());
     setPage(0);
     tableScroll.current.scrollTop = 0;
   };
@@ -690,7 +697,7 @@ function HiddenClearBatchDialog({
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={expandedIds.size === pageEntries.length}
+            disabled={expandedOnPage === pageEntries.length}
             onClick={() => setPageExpanded(true)}
           >
             {t('展开本页全部')}
@@ -698,7 +705,7 @@ function HiddenClearBatchDialog({
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={!expandedIds.size}
+            disabled={!expandedOnPage}
             onClick={() => setPageExpanded(false)}
           >
             {t('收起本页全部')}
