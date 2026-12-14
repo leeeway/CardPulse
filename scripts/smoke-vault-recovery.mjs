@@ -563,6 +563,8 @@ try {
   const batchRows = batchDialog.locator('.recovery-batch-row');
   const batchFields = batchDialog.locator('.recovery-transaction-fields');
   const batchToggle = (description) => batchDialog.getByRole('button', { name: description, exact: true });
+  const expandPage = batchDialog.getByRole('button', { name: '展开本页全部', exact: true });
+  const collapsePage = batchDialog.getByRole('button', { name: '收起本页全部', exact: true });
   const batchResults = batchDialog.locator('p[aria-live]');
   const batchRow = (description, day, amount) => batchRows
     .filter({ has: page.getByRole('cell', { name: description, exact: true }) })
@@ -617,6 +619,8 @@ try {
   await expect(batchDialog).toBeVisible();
   await expect(batchSort).toHaveValue('original');
   await expect(batchDialog.getByRole('checkbox')).toHaveCount(0);
+  await expect(expandPage).toBeEnabled();
+  await expect(collapsePage).toBeDisabled();
   await expect(batchDialog.getByRole('columnheader')).toHaveText(['变更类型', '商户与描述', '交易日期', '原币金额']);
   await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
@@ -641,13 +645,30 @@ try {
   await expect(batchFields.getByRole('row', { name: '支付渠道 待确认渠道 Apple Pay' })).toBeVisible();
   await expect(batchFields.getByRole('rowheader', { name: '金额' })).toHaveCount(0);
   await deletedToggle.click();
-  await expect(changedToggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(batchFields.getByRole('columnheader')).toHaveText(['字段', '正式账本']);
+  await expect(changedToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(batchFields).toHaveCount(2);
+  await expect(batchFields.last().getByRole('columnheader')).toHaveText(['字段', '正式账本']);
   await expect(batchFields.getByRole('row', { name: /文件来源.*removed-synthetic.csv.*CSV 第 2 行/ })).toBeVisible();
+  await expect(expandPage).toBeEnabled();
+  await expect(collapsePage).toBeEnabled();
+  await expandPage.press('Enter');
+  await expect(expandPage).toBeDisabled();
+  await expect(batchRows.getByRole('button', { expanded: true })).toHaveCount(4);
+  await expect(batchFields).toHaveCount(4);
+  await expect(batchFields.getByRole('row', { name: '分类 消费 费用 / 利息' })).toHaveCount(2);
+  await expect(batchFields.getByRole('columnheader', { name: '正式账本' })).toHaveCount(4);
+  await expect(batchFields.getByRole('columnheader', { name: '恢复草稿' })).toHaveCount(2);
   await expect(batchPager).toContainText('第 26–29 笔，共 29 笔');
   await deletedToggle.click();
+  await expect(batchFields).toHaveCount(3);
+  await expect(changedToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(expandPage).toBeEnabled();
+  await collapsePage.click();
   await expect(batchFields).toHaveCount(0);
-  await deletedToggle.click();
+  await expect(batchRows.getByRole('button', { expanded: false })).toHaveCount(4);
+  await expect(collapsePage).toBeDisabled();
+  await expect(batchPager).toContainText('第 26–29 笔，共 29 笔');
+  await expandPage.click();
   await expectBatchTypeCounts(25, 2, 2);
   await batchChangeType.selectOption({ label: '删除 · 2 笔' });
   await expect(batchFields).toHaveCount(0);
@@ -661,6 +682,8 @@ try {
   await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
   await batchChangeType.selectOption({ label: '修改 · 0 笔' });
   await expect(batchResults).toHaveText('筛选结果 0 笔交易');
+  await expect(expandPage).toBeDisabled();
+  await expect(collapsePage).toBeDisabled();
   await expectBatchTypeCounts(0, 0, 1);
   await clearBatchSearch.click();
   await expect(batchResults).toHaveText('筛选结果 2 笔交易');
@@ -940,6 +963,15 @@ try {
   await expect(batchCard.locator('option:checked')).toHaveText('HSBC Red');
   await expect(batchCurrency).toHaveValue('HKD');
   await expect(batchMin).toHaveValue('30');
+  await expect(batchMax).toHaveValue('30.00');
+  await expandPage.click();
+  await expect(batchFields.getByRole('row', { name: '分类 消费 费用 / 利息' })).toBeVisible();
+  await expect(expandPage).toBeDisabled();
+  await collapsePage.click();
+  await expect(batchFields).toHaveCount(0);
+  await expect(batchSort).toHaveValue('dateDesc');
+  await expect(batchSearch).toHaveValue('original');
+  await expect(batchCard.locator('option:checked')).toHaveText('HSBC Red');
   await expect(batchMax).toHaveValue('30.00');
   await batchMax.fill('29.99');
   await expect(batchResults).toHaveText('筛选结果 0 笔交易');
@@ -1610,6 +1642,9 @@ try {
   const jump = largeBatchPager.getByRole('spinbutton', { name: '跳到页码' });
   const jumpButton = largeBatchPager.getByRole('button', { name: '跳转', exact: true });
   const largeBatchRows = largeBatch.locator('.recovery-batch-row');
+  const largeBatchFields = largeBatch.locator('.recovery-transaction-fields');
+  const expandLargePage = largeBatch.getByRole('button', { name: '展开本页全部', exact: true });
+  const collapseLargePage = largeBatch.getByRole('button', { name: '收起本页全部', exact: true });
   await largeBatchSearch.fill('SYNTHETIC PAGE BATCH');
   await largeBatchCurrency.selectOption('HKD');
   await largeBatchSort.selectOption({ label: '原币金额（降序）' });
@@ -1631,13 +1666,31 @@ try {
     await expect(largeBatchSort).toHaveValue('amountDesc');
     await expect(jump).toHaveValue('1');
     await expect(jump).toHaveAttribute('max', String(pageCount));
+    await expandLargePage.click();
+    await expect(largeBatchFields).toHaveCount(size);
+    await expect(largeBatchRows.first()).toBeInViewport({ ratio: 1 });
+    await expect(largeBatchFields.first().getByRole('row', { name: '金额 120.00' })).toBeInViewport({ ratio: 1 });
+    await expect(largeBatchPager).toBeInViewport({ ratio: 1 });
     await jump.fill(String(pageCount));
     if (size === 25) await jump.press('Enter');
     else await jumpButton.click();
     await expect(largeBatchPager).toContainText(`第 ${pageCount} / ${pageCount} 页`);
     await expect(largeBatchPager).toContainText('第 101–120 笔，共 120 笔');
     await expect(largeBatchRows).toHaveCount(20);
+    await expect(largeBatchFields).toHaveCount(0);
     await expect(largeBatchRows.first()).toContainText('SYNTHETIC PAGE BATCH 20');
+    await expandLargePage.click();
+    await expect(largeBatchFields).toHaveCount(20);
+    await largeBatchFields.last().scrollIntoViewIfNeeded();
+    await expect(collapseLargePage).toBeInViewport({ ratio: 1 });
+    await expect(largeBatchPager).toBeInViewport({ ratio: 1 });
+    await collapseLargePage.click();
+    await expect(largeBatchFields).toHaveCount(0);
+    await expect(largeBatchPager).toContainText('第 101–120 笔，共 120 笔');
+    await expect(largeBatchSearch).toHaveValue('SYNTHETIC PAGE BATCH');
+    await expect(largeBatchCurrency).toHaveValue('HKD');
+    await expect(largeBatchSort).toHaveValue('amountDesc');
+    await expect(pageSizeControl).toHaveValue(String(size));
     await expect(jump).toHaveValue(String(pageCount));
   }
   for (const invalid of ['0', '3', '1.5', '']) {

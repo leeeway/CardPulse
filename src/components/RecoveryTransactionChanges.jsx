@@ -520,9 +520,6 @@ function BatchTransactionRow({ entry, expanded, onToggle, ...details }) {
   const { kind, transaction, versions } = entry;
   const date = transactionDate(transaction);
   const rowRef = useRef(null);
-  useLayoutEffect(() => {
-    if (expanded) rowRef.current.scrollIntoView({ block: 'start' });
-  }, [expanded]);
   return (
     <>
       <tr ref={rowRef} className="recovery-batch-row">
@@ -532,7 +529,7 @@ function BatchTransactionRow({ entry, expanded, onToggle, ...details }) {
             type="button"
             className="recovery-batch-toggle"
             aria-expanded={expanded}
-            onClick={onToggle}
+            onClick={() => onToggle(rowRef.current)}
           >
             <ChevronRight size={14} aria-hidden="true" />
             {transaction.description}
@@ -560,6 +557,7 @@ function HiddenClearBatchDialog({
   const searchInput = useRef(null);
   const tableScroll = useRef(null);
   const batchTable = useRef(null);
+  const pendingScroll = useRef(null);
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -568,7 +566,12 @@ function HiddenClearBatchDialog({
   const [changeType, setChangeType] = useState('');
   const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
   const [page, setPage] = useState(0);
-  const [expandedId, setExpandedId] = useState(null);
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+  // Scroll once after layout, even when opening a full page of details.
+  useLayoutEffect(() => {
+    pendingScroll.current?.scrollIntoView({ block: 'start' });
+    pendingScroll.current = null;
+  }, [expandedIds]);
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog.showModal();
@@ -631,13 +634,26 @@ function HiddenClearBatchDialog({
   const resultsLabel = changeType || hasOtherFilters ? '筛选结果 {count} 笔交易' :
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * pageSize;
+  const pageEntries = orderedMatches.slice(start, start + pageSize);
+  const toggleEntry = (id, row) => {
+    const next = new Set(expandedIds);
+    if (next.has(id)) next.delete(id);
+    else {
+      next.add(id);
+      pendingScroll.current = row;
+    }
+    setExpandedIds(next);
+  };
+  const setPageExpanded = (expanded) => {
+    pendingScroll.current = batchTable.current;
+    setExpandedIds(new Set(expanded ? pageEntries.map(({ transaction }) => transaction.id) : []));
+  };
   const goToPage = (nextPage) => {
-    setExpandedId(null);
+    setPageExpanded(false);
     setPage(nextPage);
-    batchTable.current.scrollIntoView({ block: 'start' });
   };
   const resetResults = () => {
-    setExpandedId(null);
+    setExpandedIds(new Set());
     setPage(0);
     tableScroll.current.scrollTop = 0;
   };
@@ -670,9 +686,27 @@ function HiddenClearBatchDialog({
     >
       <div className="modal-header">
         <h2 id="recovery-history-batch-title">{t('批次交易明细')}</h2>
-        <button type="button" className="btn btn-secondary" onClick={close}>
-          {t('返回批量取消历史')}
-        </button>
+        <div className="header-actions">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={expandedIds.size === pageEntries.length}
+            onClick={() => setPageExpanded(true)}
+          >
+            {t('展开本页全部')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={!expandedIds.size}
+            onClick={() => setPageExpanded(false)}
+          >
+            {t('收起本页全部')}
+          </button>
+          <button type="button" className="btn btn-secondary" onClick={close}>
+            {t('返回批量取消历史')}
+          </button>
+        </div>
       </div>
       <p id="recovery-history-batch-summary" className="muted small">{hiddenClearBatchLabel(batch, t)}</p>
       <div className="recovery-draft-body" ref={tableScroll}>
@@ -787,15 +821,15 @@ function HiddenClearBatchDialog({
               </tr>
             </thead>
             <tbody>
-              {orderedMatches.slice(start, start + pageSize).map((entry) => {
+              {pageEntries.map((entry) => {
                 const { id } = entry.transaction;
                 return (
                   <BatchTransactionRow
                     {...details}
                     key={id}
                     entry={entry}
-                    expanded={expandedId === id}
-                    onToggle={() => setExpandedId(expandedId === id ? null : id)}
+                    expanded={expandedIds.has(id)}
+                    onToggle={(row) => toggleEntry(id, row)}
                   />
                 );
               })}
