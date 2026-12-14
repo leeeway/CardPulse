@@ -1,4 +1,5 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight } from 'lucide-react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isIsoDate } from '../core/campaigns.js';
 import { channelText } from '../core/i18n.js';
@@ -51,6 +52,11 @@ const SNAPSHOT_FIELDS = Object.keys(FIELDS).filter(
 
 function transactionId(group, row) {
   return group === 'changed' ? row.after.id : row.id;
+}
+
+function transactionVersions(group, row) {
+  if (group === 'changed') return row;
+  return group === 'added' ? { after: row } : { before: row };
 }
 
 function transactionDate(transaction) {
@@ -222,8 +228,7 @@ function TransactionChangeRow({
   ...details
 }) {
   const { t } = details;
-  const before = group === 'changed' ? row.before : group === 'removed' ? row : null;
-  const after = group === 'changed' ? row.after : group === 'added' ? row : null;
+  const { before, after } = transactionVersions(group, row);
   const transaction = after || before;
   const day = transactionDate(transaction);
   const previousDay = before && after ? transactionDate(before) : day;
@@ -510,12 +515,51 @@ function hiddenClearBatchLabel({ scope, ids }, t) {
   });
 }
 
+function BatchTransactionRow({ entry, expanded, onToggle, ...details }) {
+  const { t } = details;
+  const { kind, transaction, versions } = entry;
+  const date = transactionDate(transaction);
+  const rowRef = useRef(null);
+  useLayoutEffect(() => {
+    if (expanded) rowRef.current.scrollIntoView({ block: 'start' });
+  }, [expanded]);
+  return (
+    <>
+      <tr ref={rowRef} className="recovery-batch-row">
+        <td>{t(kind)}</td>
+        <td>
+          <button
+            type="button"
+            className="recovery-batch-toggle"
+            aria-expanded={expanded}
+            onClick={onToggle}
+          >
+            <ChevronRight size={14} aria-hidden="true" />
+            {transaction.description}
+          </button>
+        </td>
+        <td><time dateTime={date}>{date}</time></td>
+        <td className="amount">{transactionAmount(transaction)}</td>
+      </tr>
+      {expanded && (
+        <tr>
+          <td colSpan={4} className="recovery-batch-details">
+            <TransactionDetails {...versions} {...details} />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 function HiddenClearBatchDialog({
-  batch, changes, sortBy, onSortChange, pageSize, onPageSizeChange, onClose, locale, t,
+  batch, changes, sortBy, onSortChange, pageSize, onPageSizeChange, onClose, ...details
 }) {
+  const { locale, t } = details;
   const dialogRef = useRef(null);
   const searchInput = useRef(null);
   const tableScroll = useRef(null);
+  const batchTable = useRef(null);
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -524,6 +568,7 @@ function HiddenClearBatchDialog({
   const [changeType, setChangeType] = useState('');
   const [{ currency, minimum, maximum }, setAmountFilter] = useState(EMPTY_AMOUNT_FILTER);
   const [page, setPage] = useState(0);
+  const [expandedId, setExpandedId] = useState(null);
   useEffect(() => {
     const dialog = dialogRef.current;
     dialog.showModal();
@@ -533,7 +578,10 @@ function HiddenClearBatchDialog({
     const ids = new Set(batch.ids);
     return GROUPS.flatMap(([group, , kind]) => changes[group]
       .filter((row) => ids.has(transactionId(group, row)))
-      .map((row) => ({ group, kind, transaction: group === 'changed' ? row.after : row })));
+      .map((row) => {
+        const versions = transactionVersions(group, row);
+        return { group, kind, versions, transaction: versions.after || versions.before };
+      }));
   }, [batch, changes]);
   const bankCards = useMemo(
     () => transactionBankCards(entries.map(({ transaction }) => transaction)),
@@ -584,7 +632,13 @@ function HiddenClearBatchDialog({
     query ? '搜索结果 {count} 笔交易' : '{count} 笔交易';
   const start = page * pageSize;
   const goToPage = (nextPage) => {
+    setExpandedId(null);
     setPage(nextPage);
+    batchTable.current.scrollIntoView({ block: 'start' });
+  };
+  const resetResults = () => {
+    setExpandedId(null);
+    setPage(0);
     tableScroll.current.scrollTop = 0;
   };
   const resetFilters = () => {
@@ -595,7 +649,7 @@ function HiddenClearBatchDialog({
     setCard('');
     setChangeType('');
     setAmountFilter(EMPTY_AMOUNT_FILTER);
-    goToPage(0);
+    resetResults();
     searchInput.current.focus();
   };
   const close = () => {
@@ -621,105 +675,105 @@ function HiddenClearBatchDialog({
         </button>
       </div>
       <p id="recovery-history-batch-summary" className="muted small">{hiddenClearBatchLabel(batch, t)}</p>
-      <TransactionSearch
-        inputRef={searchInput}
-        label={t('在批次中搜索商户与描述')}
-        value={search}
-        onChange={(value) => {
-          setSearch(value);
-          goToPage(0);
-        }}
-        t={t}
-      />
-      <TransactionDateRange
-        from={from}
-        to={to}
-        error={dateError}
-        onChange={(nextFrom, nextTo) => {
-          setFrom(nextFrom);
-          setTo(nextTo);
-          goToPage(0);
-        }}
-        t={t}
-      />
-      <TransactionBankCardFilter
-        bank={bank}
-        card={card}
-        options={bankCards}
-        onChange={(nextBank, nextCard) => {
-          setBank(nextBank);
-          setCard(nextCard);
-          goToPage(0);
-        }}
-        locale={locale}
-        t={t}
-      />
-      <TransactionAmountFilter
-        currency={currency}
-        minimum={minimum}
-        maximum={maximum}
-        error={amountError}
-        onChange={(fields) => {
-          setAmountFilter((previous) => ({ ...previous, ...fields }));
-          goToPage(0);
-        }}
-        t={t}
-      />
-      <div className="recovery-history-batch-results">
-        <p className="muted small" aria-live="polite" aria-atomic="true">
-          {t(resultsLabel, { count: matches.length })}
-        </p>
-        <label className="recovery-history-batch-control small">
-          <span className="muted">{t('变更类型')}</span>
-          <select
-            value={changeType}
-            onChange={(event) => {
-              setChangeType(event.target.value);
-              goToPage(0);
-            }}
-          >
-            <option value="">
-              {t('{operation} · {count} 笔', {
-                operation: t('全部类型'),
-                count: matchingEntries.length,
-              })}
-            </option>
-            {GROUPS.map(([group, , kind]) => (
-              <option key={group} value={group}>
+      <div className="recovery-draft-body" ref={tableScroll}>
+        <TransactionSearch
+          inputRef={searchInput}
+          label={t('在批次中搜索商户与描述')}
+          value={search}
+          onChange={(value) => {
+            setSearch(value);
+            resetResults();
+          }}
+          t={t}
+        />
+        <TransactionDateRange
+          from={from}
+          to={to}
+          error={dateError}
+          onChange={(nextFrom, nextTo) => {
+            setFrom(nextFrom);
+            setTo(nextTo);
+            resetResults();
+          }}
+          t={t}
+        />
+        <TransactionBankCardFilter
+          bank={bank}
+          card={card}
+          options={bankCards}
+          onChange={(nextBank, nextCard) => {
+            setBank(nextBank);
+            setCard(nextCard);
+            resetResults();
+          }}
+          locale={locale}
+          t={t}
+        />
+        <TransactionAmountFilter
+          currency={currency}
+          minimum={minimum}
+          maximum={maximum}
+          error={amountError}
+          onChange={(fields) => {
+            setAmountFilter((previous) => ({ ...previous, ...fields }));
+            resetResults();
+          }}
+          t={t}
+        />
+        <div className="recovery-history-batch-results">
+          <p className="muted small" aria-live="polite" aria-atomic="true">
+            {t(resultsLabel, { count: matches.length })}
+          </p>
+          <label className="recovery-history-batch-control small">
+            <span className="muted">{t('变更类型')}</span>
+            <select
+              value={changeType}
+              onChange={(event) => {
+                setChangeType(event.target.value);
+                resetResults();
+              }}
+            >
+              <option value="">
                 {t('{operation} · {count} 笔', {
-                  operation: t(kind),
-                  count: matchingByType[group].length,
+                  operation: t('全部类型'),
+                  count: matchingEntries.length,
                 })}
               </option>
-            ))}
-          </select>
-        </label>
-        <label className="recovery-history-batch-control small">
-          <span className="muted">{t('排序')}</span>
-          <select
-            value={sortBy}
-            onChange={(event) => {
-              onSortChange(event.target.value);
-              goToPage(0);
-            }}
+              {GROUPS.map(([group, , kind]) => (
+                <option key={group} value={group}>
+                  {t('{operation} · {count} 笔', {
+                    operation: t(kind),
+                    count: matchingByType[group].length,
+                  })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="recovery-history-batch-control small">
+            <span className="muted">{t('排序')}</span>
+            <select
+              value={sortBy}
+              onChange={(event) => {
+                onSortChange(event.target.value);
+                resetResults();
+              }}
+            >
+              {Object.entries(BATCH_SORTS).map(([value, { label }]) => (
+                <option key={value} value={value}>{t(label)}</option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={!(search || changeType || from || to || bank || card || currency || minimum || maximum)}
+            onClick={resetFilters}
           >
-            {Object.entries(BATCH_SORTS).map(([value, { label }]) => (
-              <option key={value} value={value}>{t(label)}</option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={!(search || changeType || from || to || bank || card || currency || minimum || maximum)}
-          onClick={resetFilters}
-        >
-          {t('清空全部筛选')}
-        </button>
-      </div>
-      <div className="recovery-draft-body" ref={tableScroll}>
+            {t('清空全部筛选')}
+          </button>
+        </div>
         {matches.length ? (
-          <table>
+          <table ref={batchTable} className="recovery-batch-table">
             <thead>
               <tr>
                 <th scope="col">{t('变更类型')}</th>
@@ -733,15 +787,16 @@ function HiddenClearBatchDialog({
               </tr>
             </thead>
             <tbody>
-              {orderedMatches.slice(start, start + pageSize).map(({ kind, transaction }) => {
-                const date = transactionDate(transaction);
+              {orderedMatches.slice(start, start + pageSize).map((entry) => {
+                const { id } = entry.transaction;
                 return (
-                  <tr key={transaction.id}>
-                    <td>{t(kind)}</td>
-                    <td>{transaction.description}</td>
-                    <td><time dateTime={date}>{date}</time></td>
-                    <td className="amount">{transactionAmount(transaction)}</td>
-                  </tr>
+                  <BatchTransactionRow
+                    {...details}
+                    key={id}
+                    entry={entry}
+                    expanded={expandedId === id}
+                    onToggle={() => setExpandedId(expandedId === id ? null : id)}
+                  />
                 );
               })}
             </tbody>
@@ -775,8 +830,9 @@ function HiddenClearBatchDialog({
 
 function HiddenClearHistory({
   history: { undo, redo }, changes, open, onOpenChange, sortBy, onSortChange,
-  pageSize, onPageSizeChange, busy, locale, t,
+  pageSize, onPageSizeChange, busy, ...details
 }) {
+  const { t } = details;
   const [activeBatch, setActiveBatch] = useState(null);
   return (
     <>
@@ -823,6 +879,7 @@ function HiddenClearHistory({
       </details>
       {activeBatch && (
         <HiddenClearBatchDialog
+          {...details}
           batch={activeBatch}
           changes={changes}
           sortBy={sortBy}
@@ -830,8 +887,6 @@ function HiddenClearHistory({
           pageSize={pageSize}
           onPageSizeChange={onPageSizeChange}
           onClose={() => setActiveBatch(null)}
-          locale={locale}
-          t={t}
         />
       )}
     </>
@@ -1146,6 +1201,7 @@ export default function RecoveryTransactionChanges({
   };
   const historyDetails = (
     <HiddenClearHistory
+      {...details}
       history={hiddenClearHistory}
       changes={changes}
       open={hiddenHistoryOpen}
@@ -1155,8 +1211,6 @@ export default function RecoveryTransactionChanges({
       pageSize={batchPageSize}
       onPageSizeChange={onBatchPageSizeChange}
       busy={busy}
-      locale={locale}
-      t={t}
     />
   );
   return (

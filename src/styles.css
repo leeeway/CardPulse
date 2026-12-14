@@ -1162,16 +1162,49 @@ footer a {
 .recovery-history-batch :is(th, td) {
   padding: 6px 8px;
 }
-.recovery-history-batch thead th {
+.recovery-batch-table > thead th {
   position: sticky;
   top: 0;
+  z-index: 1;
 }
-.recovery-history-batch td:nth-child(2) {
-  white-space: normal;
-  overflow-wrap: anywhere;
+.recovery-batch-row {
+  scroll-margin-top: 34px;
 }
-.recovery-history-batch :is(th:first-child, td:nth-child(3)) {
+.recovery-batch-table > thead th:first-child,
+.recovery-batch-row > td:nth-child(3) {
   white-space: nowrap;
+}
+.recovery-batch-row > td:nth-child(2) {
+  padding-block: 2px;
+}
+.recovery-batch-toggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 5px 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.recovery-batch-toggle svg {
+  flex: none;
+  color: var(--accent);
+}
+.recovery-batch-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.recovery-batch-toggle:is(:hover, [aria-expanded='true']),
+.recovery-batch-details {
+  background: var(--bg-card-hover);
+}
+.recovery-batch-details {
+  overflow-wrap: anywhere;
 }
 .recovery-history-batch nav.transaction-pagination {
   display: flex;

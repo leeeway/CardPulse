@@ -560,7 +560,9 @@ try {
   const batchSort = batchDialog.getByRole('combobox', { name: '排序', exact: true });
   const batchDateHeader = batchDialog.getByRole('columnheader', { name: '交易日期', exact: true });
   const batchAmountHeader = batchDialog.getByRole('columnheader', { name: '原币金额', exact: true });
-  const batchRows = batchDialog.locator('tbody tr');
+  const batchRows = batchDialog.locator('.recovery-batch-row');
+  const batchFields = batchDialog.locator('.recovery-transaction-fields');
+  const batchToggle = (description) => batchDialog.getByRole('button', { name: description, exact: true });
   const batchResults = batchDialog.locator('p[aria-live]');
   const batchRow = (description, day, amount) => batchRows
     .filter({ has: page.getByRole('cell', { name: description, exact: true }) })
@@ -619,13 +621,36 @@ try {
   await expect(batchPager).toContainText('第 1–25 笔，共 29 笔');
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toBeVisible();
   await expect(batchRow('SYNTHETIC DRAFT TRANSACTION 2', previousDate, '+23.46 HKD')).toBeVisible();
+  await batchToggle(firstAdded).press('Enter');
+  await expect(batchToggle(firstAdded)).toHaveAttribute('aria-expanded', 'true');
+  await expect(batchFields.getByRole('columnheader')).toHaveText(['字段', '恢复草稿']);
+  await expect(batchFields.getByRole('row', { name: '金额 23.45' })).toBeVisible();
+  await expect(batchFields.getByRole('row', { name: /文件来源.*recovery-draft.csv.*CSV 第 2 行/ })).toBeVisible();
+  await expect(batchRows).toHaveCount(25);
   await nextBatchPage.click();
+  await expect(batchFields).toHaveCount(0);
   await expect(batchPager).toContainText('第 26–29 笔，共 29 笔');
   await expect(batchRow('SYNTHETIC BACKUP TRANSACTION', date, '+12.34 HKD')).toBeVisible();
   await expect(batchRow('SYNTHETIC REMOVED TRANSACTION', date, '−15.00 HKD')).toBeVisible();
   await expect(batchRow(firstAdded, previousDate, '+23.45 CNY')).toHaveCount(0);
+  const changedToggle = batchToggle('SYNTHETIC BACKUP TRANSACTION');
+  const deletedToggle = batchToggle('SYNTHETIC REMOVED TRANSACTION');
+  await changedToggle.click();
+  await expect(batchFields.getByRole('columnheader')).toHaveText(['字段', '正式账本', '恢复草稿']);
+  await expect(batchFields.getByRole('row', { name: '分类 消费 费用 / 利息' })).toBeVisible();
+  await expect(batchFields.getByRole('row', { name: '支付渠道 待确认渠道 Apple Pay' })).toBeVisible();
+  await expect(batchFields.getByRole('rowheader', { name: '金额' })).toHaveCount(0);
+  await deletedToggle.click();
+  await expect(changedToggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(batchFields.getByRole('columnheader')).toHaveText(['字段', '正式账本']);
+  await expect(batchFields.getByRole('row', { name: /文件来源.*removed-synthetic.csv.*CSV 第 2 行/ })).toBeVisible();
+  await expect(batchPager).toContainText('第 26–29 笔，共 29 笔');
+  await deletedToggle.click();
+  await expect(batchFields).toHaveCount(0);
+  await deletedToggle.click();
   await expectBatchTypeCounts(25, 2, 2);
   await batchChangeType.selectOption({ label: '删除 · 2 笔' });
+  await expect(batchFields).toHaveCount(0);
   await expect(batchResults).toHaveText('筛选结果 2 笔交易');
   await expectBatchTypeCounts(25, 2, 2);
   await expect(batchPager).toContainText('第 1–2 笔，共 2 笔');
@@ -929,6 +954,10 @@ try {
   await expect(batchSort).toHaveValue('dateDesc');
   await expect(batchSearch).toBeFocused();
   await expect(clearAllBatchFilters).toBeDisabled();
+  await batchToggle('SYNTHETIC KEEP ORIGINAL CLASSIFICATION').click();
+  await expect(batchFields.getByRole('row', { name: '分类 消费 费用 / 利息' })).toBeVisible();
+  await expect(batchDialog.getByRole('checkbox')).toHaveCount(0);
+  assert.deepEqual(await readFile(vaultFile), rotatedVault);
   await backToHistory.focus();
   await page.keyboard.press('Escape');
   await expect(batchDialog).toHaveCount(0);
@@ -1580,7 +1609,7 @@ try {
   const pageSizeControl = largeBatchPager.getByRole('combobox', { name: '每页笔数' });
   const jump = largeBatchPager.getByRole('spinbutton', { name: '跳到页码' });
   const jumpButton = largeBatchPager.getByRole('button', { name: '跳转', exact: true });
-  const largeBatchRows = largeBatch.locator('tbody tr');
+  const largeBatchRows = largeBatch.locator('.recovery-batch-row');
   await largeBatchSearch.fill('SYNTHETIC PAGE BATCH');
   await largeBatchCurrency.selectOption('HKD');
   await largeBatchSort.selectOption({ label: '原币金额（降序）' });
@@ -1642,6 +1671,20 @@ try {
   await expect(largeBatchPager).toContainText('第 1–100 笔，共 121 笔');
   await nextLargeBatchPage.click();
   await expect(largeBatchPager).toContainText('第 101–121 笔，共 121 笔');
+  const lastToggle = largeBatchRows.last().getByRole('button');
+  await lastToggle.click();
+  await expect(lastToggle).toBeInViewport({ ratio: 1 });
+  await expect(largeBatch.locator('.recovery-transaction-fields thead')).toBeInViewport({ ratio: 1 });
+  await expect(largeBatch.getByRole('row', { name: '金额 1.00', exact: true })).toBeInViewport({ ratio: 1 });
+  const stickyHeader = largeBatch.getByRole('columnheader', { name: '原币金额', exact: true });
+  const headerBox = await stickyHeader.boundingBox();
+  assert.ok(headerBox.y + headerBox.height <= (await lastToggle.boundingBox()).y);
+  await expect(largeBatchPager).toBeInViewport({ ratio: 1 });
+  await expect(largeBatchPager).toContainText('第 101–121 笔，共 121 笔');
+  await expect(largeBatchSort).toHaveValue('amountDesc');
+  await expect(pageSizeControl).toHaveValue('100');
+  const batchBody = largeBatch.locator('.recovery-draft-body');
+  assert.equal(await batchBody.evaluate((body) => body.scrollWidth <= body.clientWidth), true);
   await closeBatch.click();
 
   await openLargeBatch.click();
