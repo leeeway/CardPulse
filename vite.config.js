@@ -48,6 +48,12 @@ export default defineConfig(({ command }) => {
     mode: command === 'build' ? 'production' : 'development',
   });
   return {
+    build: {
+      rollupOptions: {
+        // Keep the UI runtime cacheable without deferring ledger views until a click.
+        output: { manualChunks: { react: ['react', 'react-dom/client'] } },
+      },
+    },
     plugins: [
       react(),
       {
