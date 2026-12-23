@@ -1,10 +1,11 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   explainPulseTransactions,
   PULSE_REASONS,
   fromScaledBigInt,
 } from '../core/rewards.js';
 import TransactionExplanations from './TransactionExplanations.jsx';
+import PulseMonthDialog from './PulseMonthDialog.jsx';
 
 export default function PulseBreakdown({ result, transactions, rate, t }) {
   const getEntries = useCallback(
@@ -179,6 +180,8 @@ function Calculation({ title, rows, t }) {
 }
 
 function MonthlyBreakdown({ pulse, t }) {
+  const [month, setMonth] = useState(null);
+  const selected = pulse.periods.find((period) => period.label === month);
   return (
     <section>
       <h4>{t('每月特别奖赏')} · CNY</h4>
@@ -205,8 +208,35 @@ function MonthlyBreakdown({ pulse, t }) {
             {pulse.periods
               .filter((p) => p.label <= pulse.current.label)
               .map((p) => (
-                <tr key={p.label}>
-                  <th scope="row">{p.label}</th>
+                <tr
+                  key={p.label}
+                  className={p.entries?.length ? 'pulse-month-link' : undefined}
+                  onClick={
+                    p.entries?.length ? () => setMonth(p.label) : undefined
+                  }
+                >
+                  <th scope="row">
+                    {p.entries?.length ? (
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        aria-label={t(
+                          '查看 {month} 合资格交易，共 {count} 笔',
+                          {
+                            month: p.label,
+                            count: p.entries.length,
+                          },
+                        )}
+                      >
+                        {p.label}
+                        <span>
+                          {t('{count} 笔', { count: p.entries.length })} ›
+                        </span>
+                      </button>
+                    ) : (
+                      p.label
+                    )}
+                  </th>
                   {[
                     p.net,
                     p.toThreshold,
@@ -222,6 +252,14 @@ function MonthlyBreakdown({ pulse, t }) {
           </tbody>
         </table>
       </div>
+      {selected?.entries?.length > 0 && (
+        <PulseMonthDialog
+          key={selected.label}
+          period={selected}
+          onClose={() => setMonth(null)}
+          t={t}
+        />
+      )}
       <p className="notice-inline">
         {t(
           '按同一持卡人合并计算。登记日起，内地或澳门合资格签账须在交易日起 14 天内入账。同日按工作区顺序，缺少交易日期时用记账日期。',

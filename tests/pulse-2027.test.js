@@ -234,3 +234,77 @@ it('赏世界额外奖赏最多 2000 RC，缺少汇率标示假设，两个登�
   assert.equal(monthlyOnly.allocations.get('second').ratePercent, 3);
   assert.equal(monthlyOnly.pulse.cashback, money('2.6'));
 });
+
+it('每月明细只含合资格交易，按交易日保留每笔处理后的净额、门槛与封顶状态', () => {
+  const rows = [
+    tx('early', 500, '01-01'),
+    tx('cross', 200, '01-04'),
+    tx('first', 2800, '01-06', { transactionDay: '2027-01-03' }),
+    tx('standard', 300, '01-05', { channel: { key: 'standard' } }),
+    tx('capped', 4000, '01-07'),
+    tx('zero', 100, '01-07'),
+    tx('refund', 100, '01-08', refund),
+    tx('drop', 4100, '01-09', refund),
+    tx('again', 100, '01-10'),
+    tx('macau', 200, '02-03', {
+      transactionDay: '2027-01-31',
+      currency: 'HKD',
+      channel: { key: 'macauMop' },
+    }),
+    tx('late', 100, '02-15', { transactionDay: '2027-01-31' }),
+    tx('next', 50, '02-01'),
+  ];
+  const { pulse, allocations } = calculateRewards(rows, options);
+  const [january, february] = pulse.periods;
+  assert.deepEqual(
+    january.entries.map(
+      ({ transaction, net, wasMet, met, capped, cashback, clawback }) => [
+        transaction.id,
+        net,
+        wasMet,
+        met,
+        capped,
+        cashback,
+        clawback,
+      ],
+    ),
+    [
+      ['first', money('2800'), false, false, false, 0n, 0n],
+      ['cross', money('3000'), false, true, false, 0n, 0n],
+      ['capped', money('7000'), true, true, true, money('100'), 0n],
+      ['zero', money('7100'), true, true, true, 0n, 0n],
+      ['refund', money('7000'), true, true, true, 0n, 0n],
+      ['drop', money('2900'), true, false, false, 0n, money('100')],
+      ['again', money('3000'), false, true, false, 0n, 0n],
+      ['macau', money('3200'), true, true, false, money('5.20'), 0n],
+    ],
+  );
+  assert.equal(january.entries[5].amount, money('-4100'));
+  assert.equal(january.entries.at(-1).day, '2027-01-31');
+  assert.equal(february.entries.length, 1);
+  assert.equal(february.entries[0].net, money('50'));
+  assert.equal(february.entries[0].met, false);
+  for (const period of pulse.periods) {
+    assert.equal(
+      period.entries.reduce((sum, row) => sum + row.cashback, 0n),
+      period.beforeRefund,
+    );
+    assert.equal(
+      period.entries.reduce((sum, row) => sum + row.clawback, 0n),
+      period.clawback,
+    );
+    for (const row of period.entries)
+      assert.equal(
+        row.cashback + row.clawback,
+        allocations.get(row.transaction.id).monthly,
+      );
+  }
+  const unregistered = calculateRewards(rows, { ...options, pulse2027: {} });
+  assert.ok(unregistered.pulse.periods.every((p) => !p.entries.length));
+  const summary = calculateRewards(rows, {
+    ...options,
+    allocateTransactions: false,
+  });
+  assert.equal(summary.pulse.cashback, pulse.cashback);
+  assert.equal(summary.pulse.current.entries, undefined);
+});

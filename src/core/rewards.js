@@ -157,6 +157,7 @@ export function calculateRewards(
         pulse2027,
         rateBig,
         toCny,
+        allocateTransactions,
       )
     : calculateLegacyRewards({
         today,
@@ -532,13 +533,14 @@ function applyMonthlyReward(match, period, registeredOn) {
     match.reason = 'latePosting';
     return;
   }
+  const wasMet = period.net >= MONTHLY_THRESHOLD;
   if (isCredit) {
     match.reason = 'monthlyRefund';
     period.refunds += amount;
     if (period.rewardable > 0n) match.monthlyRate = MONTHLY_RATE;
     period.rewardable = nonnegative(period.rewardable - amount);
   } else {
-    if (period.net >= MONTHLY_THRESHOLD) {
+    if (wasMet) {
       match.reason = 'monthlyBonus';
       match.monthlyRate = MONTHLY_RATE;
       period.rewardable += amount;
@@ -560,6 +562,20 @@ function applyMonthlyReward(match, period, registeredOn) {
   else period.beforeRefund += match.monthly;
   period.cashback = reward;
   period.remaining = MONTHLY_REWARD_CAP - reward;
+
+  // Capture the exact post-transaction state before the next match changes it.
+  // An eligible row can earn zero at the threshold, at the cap or on a refund.
+  period.entries?.push({
+    transaction,
+    day,
+    amount: isCredit ? -amount : amount,
+    net: period.net,
+    wasMet,
+    met: period.toThreshold === 0n,
+    capped: period.remaining === 0n,
+    cashback: isCredit ? 0n : match.monthly,
+    clawback: isCredit ? match.monthly : 0n,
+  });
 }
 
 function calculateMonthlyRewards(
@@ -569,6 +585,7 @@ function calculateMonthlyRewards(
   settings,
   rateBig,
   toCny,
+  allocateTransactions,
 ) {
   const active = year === PULSE_2027.year;
   const periods = Array.from({ length: 12 }, (_, i) => ({
@@ -582,6 +599,7 @@ function calculateMonthlyRewards(
     remaining: MONTHLY_REWARD_CAP,
     beforeRefund: 0n,
     clawback: 0n,
+    ...(allocateTransactions && { entries: [] }),
   }));
   const world = {
     used: 0n,

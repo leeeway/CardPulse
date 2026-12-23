@@ -70,3 +70,107 @@ test('2027 Pulse preview keeps registration in the vault and explains monthly re
   await expect(field('赏世界 5X 生效日')).toHaveValue('2027-01-01');
   await expect(total).toContainText('296.80');
 });
+
+test('Monthly reward details keep cumulative spend across pages and show capped refunds in a narrow Mac window', async ({
+  page,
+}, testInfo) => {
+  await page.addInitScript(() => {
+    window.cardpulseDesktop = {
+      platform: 'darwin',
+      readVault: async () => null,
+    };
+  });
+  await page.clock.setFixedTime(new Date('2027-03-15T04:00:00Z'));
+  await page.setViewportSize({ width: 680, height: 600 });
+  await page.goto('/');
+  const input = page.locator('input[accept=".pdf,.csv"]');
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({
+    name: 'monthly-review.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'day,transactionDay,description,amount,currency,direction,channel,last4',
+        '2027-01-01,,BEFORE REGISTRATION,6000,CNY,debit,applePay,1234',
+        '2027-01-02,,STANDARD,3000,CNY,debit,standard,1234',
+        ...Array.from(
+          { length: 25 },
+          (_, i) => `2027-01-02,,SHOP ${i + 1},120,CNY,debit,applePay,1234`,
+        ),
+        '2027-01-03,,BONUS,1000,CNY,debit,googlePay,1234',
+        '2027-01-04,,CAP,4000,CNY,debit,samsungPay,1234',
+        '2027-01-05,,REFUND,1500,CNY,credit,applePay,1234',
+        '2027-01-06,,DROP,3600,CNY,credit,applePay,1234',
+        '2027-01-07,,AGAIN,100,CNY,debit,applePay,1234',
+        '2027-02-02,2027-01-31,MACAU,100,HKD,debit,macauMop,5678',
+        '2027-02-03,,NEW MONTH,100,CNY,debit,unionpayQr,1234',
+      ].join('\n'),
+    ),
+  });
+  await confirmStatementImport(page);
+  await page.getByLabel('特别奖赏登记日').fill('2027-01-02');
+  await page.getByText('Pulse 计算明细', { exact: true }).click();
+  const months = page.locator('.pulse-months tbody tr');
+  await expect(months.nth(2).getByRole('button')).toHaveCount(0);
+  await months.first().locator('td').first().click();
+  const dialog = page.getByRole('dialog', { name: '2027-01 · 合资格交易' });
+  const rows = dialog.locator('tbody tr');
+  await expect(dialog).toContainText('额外返现 102.60');
+  await expect(dialog).toContainText('退款扣回 -100.00');
+  await expect(dialog).toContainText('净奖赏 2.60');
+  await expect(rows).toHaveCount(25);
+  await expect(rows.first()).toContainText('120.00未达标');
+  await expect(rows.last()).toContainText('3000.00本笔达标');
+  await expect(rows.last().locator('td').nth(3)).toHaveText('0.00');
+  const scroller = dialog.locator('.pulse-month-scroll');
+  await scroller.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(dialog.locator('thead th').first()).toBeInViewport();
+  const next = dialog.getByRole('button', { name: '下一页' });
+  await expect(next).toBeInViewport();
+  await next.click();
+  await expect(dialog).toContainText('第 26–31 笔，共 31 笔');
+  await expect(rows).toHaveCount(6);
+  await expect(rows.first()).toContainText('4000.00已达标');
+  await expect(rows.first().locator('td').nth(3)).toHaveText('26.00');
+  await expect(rows.nth(1)).toContainText('74.00已封顶');
+  await expect(rows.nth(2).locator('td').last()).toHaveText('-9.00');
+  await expect(rows.nth(3)).toContainText('2900.00退款后未达标');
+  await expect(rows.nth(3).locator('td').last()).toHaveText('-91.00');
+  await expect(rows.nth(4)).toContainText('本笔达标');
+  await expect(rows.last()).toContainText('2027-01-31 · 记账日期 2027-02-02');
+  await expect(rows.last()).toContainText('HKD 100.00');
+  await expect(rows.last()).toContainText('3100.00已达标');
+  await expect(rows.last().locator('td').nth(3)).toHaveText('2.60');
+  expect(await scroller.evaluate((el) => el.scrollTop)).toBe(0);
+  expect(
+    await scroller.evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await dialog.screenshot({ path: testInfo.outputPath('pulse-month-mac.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await months.nth(1).getByRole('button').click();
+  const feb = page.getByRole('dialog', { name: '2027-02 · 合资格交易' });
+  await expect(feb.locator('tbody tr')).toHaveCount(1);
+  await expect(feb).toContainText('100.00未达标');
+  await feb.getByRole('button', { name: '关闭' }).click();
+  await expect(months.nth(1).getByRole('button')).toBeFocused();
+  await page.getByLabel('特别奖赏登记日').fill('2027-01-03');
+  await page.getByLabel('语言', { exact: true }).selectOption('zh-TW');
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page
+    .getByRole('button', { name: '查看 2027-01 合資格交易，共 6 筆' })
+    .press('Enter');
+  const narrow = page.getByRole('dialog', { name: '2027-01 · 合資格交易' });
+  await expect(narrow.locator('tbody tr').first()).toContainText(
+    '1000.00未達標',
+  );
+  await expect(narrow).toContainText('本筆達標');
+  expect(await narrow.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await narrow.screenshot({
+    path: testInfo.outputPath('pulse-month-small.png'),
+  });
+});

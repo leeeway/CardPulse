@@ -1651,3 +1651,134 @@ footer a {
 .pulse-months { overflow-x: auto; }
 .pulse-months table { width: 100%; min-width: 640px; font-variant-numeric: tabular-nums; }
 .pulse-months :is(td, th):not(:first-child) { text-align: right; }
+
+.pulse-month-link {
+  cursor: pointer;
+}
+.pulse-month-link button {
+  display: inline-flex;
+  gap: 10px;
+  align-items: baseline;
+  padding: 0;
+  background: none;
+  border: none;
+  color: var(--text-main);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pulse-month-link button span {
+  color: var(--accent);
+}
+.pulse-month-link:is(:hover, :focus-within) > * {
+  background: var(--accent-soft);
+}
+.modal-content.pulse-month-dialog {
+  max-width: 860px;
+  max-height: calc(100dvh - 32px);
+  padding: clamp(12px, 3vw, 22px);
+}
+.pulse-month-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.pulse-month-dialog :is(.modal-header, p, .transaction-pagination) {
+  margin: 0;
+}
+.pulse-month-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 13px;
+}
+.pulse-month-summary strong {
+  margin-left: auto;
+}
+.pulse-month-scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  min-height: 90px;
+}
+.pulse-month-scroll table {
+  min-width: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.pulse-month-scroll th {
+  position: sticky;
+  top: 0;
+}
+.pulse-month-scroll :is(th, td) {
+  padding: 9px clamp(6px, 1.2vw, 12px);
+  white-space: nowrap;
+  text-align: right;
+}
+.pulse-month-scroll :is(th, td):first-child {
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pulse-month-scroll td small {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.pulse-month-scroll .pulse-met {
+  color: var(--success);
+}
+.pulse-month-dialog .transaction-page-status {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+@media (max-width: 600px) {
+  .pulse-month-dialog .modal-header h2 {
+    font-size: 15px;
+  }
+  .pulse-month-summary {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    font-size: 12px;
+  }
+  .pulse-month-summary strong {
+    margin: 0;
+  }
+  .pulse-month-scroll thead {
+    display: none;
+  }
+  .pulse-month-scroll :is(table, tbody) {
+    display: block;
+  }
+  .pulse-month-scroll tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+  .pulse-month-scroll td {
+    border: none;
+    padding: 4px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+  }
+  .pulse-month-scroll td:first-child {
+    grid-column: 1 / -1;
+  }
+  .pulse-month-scroll td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .pulse-month-dialog .transaction-pagination .btn {
+    padding: 6px;
+    white-space: nowrap;
+  }
+}
