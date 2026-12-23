@@ -4,7 +4,7 @@ import { matchCardRule, CARD_RULES } from './rules/registry.js';
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const MONTH_PATTERN = MONTHS.join('|');
 const FULL_DATE = new RegExp(`\\b(\\d{1,2})\\s*(${MONTH_PATTERN})\\s*(20\\d{2})\\b`, 'i');
-const SHORT_DATE = new RegExp(`^(\\d{1,2})\\s*(${MONTH_PATTERN})$`, 'i');
+const ROW_DATE = new RegExp(`^(\\d{1,2})\\s*(${MONTH_PATTERN})(?:\\s*(20\\d{2}))?$`, 'i');
 
 export function groupTextLines(items) {
   const lines = [];
@@ -31,12 +31,12 @@ export function groupTextLines(items) {
   });
 }
 
-function inferDate(text, statementDate) {
-  const match = text.trim().match(SHORT_DATE);
-  if (!match || !statementDate) return null;
+function inferDate(text, referenceDate) {
+  const match = text.trim().match(ROW_DATE);
+  if (!match || (!match[3] && !referenceDate)) return null;
   const month = MONTHS.indexOf(match[2].toUpperCase());
-  let year = Number(statementDate.slice(0, 4));
-  if (month + 1 > Number(statementDate.slice(5, 7))) year--;
+  let year = Number(match[3] || referenceDate.slice(0, 4));
+  if (!match[3] && month + 1 > Number(referenceDate.slice(5, 7))) year--;
   const dayStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(match[1]).padStart(2, '0')}`;
   const date = new Date(`${dayStr}T00:00:00Z`);
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === dayStr ? dayStr : null;
@@ -119,14 +119,18 @@ export function extractStatementData(pages, fileName, { cardId } = {}) {
       }
 
       const day = inferDate(postText, statementDate);
-      const transDay = inferDate(transText, statementDate) || day;
+      // A purchase may belong to a different reward month or year than its posting.
+      const transDay = /^[-–—]*$/.test(transText) ? day : inferDate(transText, day);
 
-      if (!money || !day || !descText) {
+      if (!money || !day || !transDay || !descText) {
         warnings.push(`第 ${page.page} 页交易行未能完整识别：${postText}，请人工核查`);
         prevTx = null;
         continue;
       }
 
+      // A merchant payment refund is a credit, not a card repayment.
+      const repayment = /PAYMENT|还款|還款/i.test(descText) &&
+        !/\bREFUND(?:ED)?\b|退款|退货|退貨/i.test(descText);
       const tx = {
         id: `${fileName}:${page.page}:${transactions.length}`,
         day,
@@ -138,7 +142,7 @@ export function extractStatementData(pages, fileName, { cardId } = {}) {
         ruleId: rule.id,
         bankId: rule.bankId,
         last4,
-        category: money.direction === 'credit' ? (/PAYMENT|还款|還款/i.test(descText) ? 'repayment' : 'credit')
+        category: money.direction === 'credit' ? (repayment ? 'repayment' : 'credit')
           : /\b(?:FEE|INTEREST|FINANCE CHARGE)\b|手续费|手續費|利息/i.test(descText) ? 'fee' : 'spend',
         notes: [],
         rawLine: line.text,

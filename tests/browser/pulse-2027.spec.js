@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { makeTextPdf } from './fixtures.js';
 import { confirmStatementImport } from './import-preview.js';
 
 test('2027 Pulse preview keeps registration in the vault and explains monthly rewards', async ({
@@ -173,4 +174,49 @@ test('Monthly reward details keep cumulative spend across pages and show capped 
   await narrow.screenshot({
     path: testInfo.outputPath('pulse-month-small.png'),
   });
+});
+
+test('A Pulse PDF dated February 2027 applies transaction months, posting cutoff and payment refunds', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2027-02-20T04:00:00Z'));
+  await page.goto('/');
+  const input = page.locator('input[accept=".pdf,.csv"]');
+  await expect(input).toBeEnabled();
+  const rows = [
+    ['15 JAN', '15 JAN', 'APPLE PAY REACH', '3000.00'],
+    ['02 FEB 2027', '29 JAN 2027', 'GOOGLE PAY SALE', '4000.00'],
+    ['13 FEB', '30 JAN 2027', 'APPLE PAY PAYMENT REFUND', '1000.00 CR'],
+    ['14 FEB', '30 JAN 2027', 'APPLE PAY LATE', '100.00'],
+    ['15 FEB', '15 FEB', 'PAYMENT RECEIVED', '500.00 CR'],
+    ['16 FEB', '16 FEB', 'UNIONPAY QR NEW MONTH', '100.00'],
+  ];
+  await input.setInputFiles({
+    name: 'pulse-february.pdf',
+    mimeType: 'application/pdf',
+    buffer: makeTextPdf([
+      [10, 780, 'HSBC PULSE STATEMENT DATE 20 FEB 2027 CNY'],
+      [10, 750, 'POST DATE TRANS DATE DESCRIPTION AMOUNT'],
+      [230, 730, 'PREVIOUS BALANCE 100.00'],
+      ...rows.flatMap((row, i) =>
+        row.map((text, j) => [[10, 168, 240, 850][j], 700 - 20 * i, text]),
+      ),
+      [230, 550, 'CLOSING BALANCE 5800.00'],
+    ]),
+  });
+  await confirmStatementImport(page);
+  await page.getByLabel('特别奖赏登记日').fill('2027-01-01');
+  await page.getByText('Pulse 计算明细', { exact: true }).click();
+  await page
+    .getByRole('button', { name: '查看 2027-01 合资格交易，共 3 笔' })
+    .click();
+  const dialog = page.getByRole('dialog', { name: '2027-01 · 合资格交易' });
+  await expect(dialog).toContainText('净奖赏 78.00');
+  await expect(dialog).toContainText('2027-01-29 · 记账日期 2027-02-02');
+  await expect(dialog).toContainText('退款扣回 -22.00');
+  await expect(dialog).not.toContainText('LATE');
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await expect(
+    page.getByRole('button', { name: '查看 2027-02 合资格交易，共 1 笔' }),
+  ).toBeVisible();
 });

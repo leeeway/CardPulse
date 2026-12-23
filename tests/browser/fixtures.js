@@ -24,6 +24,10 @@ export function makeStatementPdf(amount = '50.00', extraAmount = '') {
       [230, 710, 'SECOND TEST SHOP'],
       [850, 710, extraAmount],
     );
+  return makeTextPdf(texts);
+}
+
+export function makeTextPdf(texts) {
   const stream = texts
     .map(([x, y, text]) => `BT /F1 10 Tf ${x} ${y} Td (${text}) Tj ET`)
     .join('\n');
