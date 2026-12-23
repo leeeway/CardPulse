@@ -1627,3 +1627,27 @@ footer a {
   margin: 10px 0;
   padding-bottom: 8px;
 }
+
+.pulse-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.pulse-options .field {
+  margin: 0;
+  min-width: min(180px, 100%);
+}
+.pulse-promo-note {
+  padding: 12px 14px;
+  margin-bottom: 16px;
+  background: var(--accent-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  line-height: 1.6;
+}
+.pulse-promo-note p { margin: 4px 0 0; }
+.pulse-months { overflow-x: auto; }
+.pulse-months table { width: 100%; min-width: 640px; font-variant-numeric: tabular-nums; }
+.pulse-months :is(td, th):not(:first-child) { text-align: right; }

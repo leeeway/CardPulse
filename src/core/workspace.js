@@ -13,7 +13,8 @@ export const hasWorkspaceData = (workspace) =>
   workspace.transactions.length > 0 ||
   workspace.statements.length > 0 ||
   workspace.campaigns.length > 0 ||
-  workspace.exchangeRate != null;
+  workspace.exchangeRate != null ||
+  Boolean(workspace.pulse2027?.registeredOn || workspace.pulse2027?.worldFrom);
 
 const record = (value) =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -143,6 +144,17 @@ export function normalizeWorkspace(data) {
     throw new Error('本地库不存在或格式无效');
   if (data.exchangeRate != null && !isValidExchangeRate(data.exchangeRate))
     throw new Error('汇率格式无效');
+  const pulse2027 = {};
+  if (data.pulse2027 != null) {
+    if (!record(data.pulse2027)) throw new Error('Pulse 登记日期无效');
+    for (const field of ['registeredOn', 'worldFrom']) {
+      const value = data.pulse2027[field];
+      if (value == null || value === '') continue;
+      if (typeof value !== 'string' || !isIsoDate(value) || !value.startsWith('2027-'))
+        throw new Error('Pulse 登记日期无效');
+      pulse2027[field] = value;
+    }
+  }
   const campaigns = (data.campaigns || []).map(validateCampaign);
   if (!uniqueIds(campaigns)) throw new Error('本地库不存在或格式无效');
   return {
@@ -151,5 +163,6 @@ export function normalizeWorkspace(data) {
     statements: data.statements || [],
     campaigns,
     exchangeRate: data.exchangeRate || null,
+    ...(Object.keys(pulse2027).length && { pulse2027 }),
   };
 }

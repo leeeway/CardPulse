@@ -127,6 +127,14 @@ export default function RecoveryDraftDialog({
                 </tbody>
               </table>
             )}
+            {['registeredOn', 'worldFrom'].map((field) =>
+              workspace.pulse2027?.[field] !== recovered?.pulse2027?.[field] && (
+                <p key={field}>
+                  {t(field === 'registeredOn' ? '特别奖赏登记日' : '赏世界 5X 生效日')} · 2027 ·{' '}
+                  {workspace.pulse2027?.[field] || t('未设置')} → {recovered?.pulse2027?.[field] || t('未设置')}
+                </p>
+              ),
+            )}
             {rateChanged && (
               <p>{t('参考汇率 {before} → {after}', {
                 before: rate(workspace.exchangeRate), after: rate(newRate),

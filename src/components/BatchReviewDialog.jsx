@@ -16,6 +16,7 @@ export default function BatchReviewDialog({
   workspace,
   selected,
   today,
+  pulseOptions,
   onApply,
   onClose,
   bankName,
@@ -31,7 +32,7 @@ export default function BatchReviewDialog({
   );
   const channels = REVIEW_CHANNELS.filter(
     (key) =>
-      key !== 'baseOnly' || selected.every((tx) => tx.currency === 'HKD'),
+      !['baseOnly', 'macauMop'].includes(key) || selected.every((tx) => tx.currency === 'HKD'),
   );
   const changesById = useMemo(
     () =>
@@ -59,12 +60,13 @@ export default function BatchReviewDialog({
           preview.workspace,
           preview.changes,
           today,
+          pulseOptions,
         ),
       };
     } catch (failure) {
       return { error: failure.message, rows: [] };
     }
-  }, [preview, today]);
+  }, [preview, today, pulseOptions]);
 
   useEffect(() => {
     const dialog = dialogRef.current;

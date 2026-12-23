@@ -1,7 +1,12 @@
+import { HSBC_PULSE_RULE } from './rules/hsbc_pulse.js';
+
 /** Manual review changes classification only; amounts and source evidence stay intact. */
 export const REVIEW_CHANNELS = [
   'standard',
   'applePay',
+  'googlePay',
+  'samsungPay',
+  'macauMop',
   'unionpayQr',
   'online',
   'supermarket',
@@ -9,6 +14,8 @@ export const REVIEW_CHANNELS = [
   'baseOnly',
   'exclude',
 ];
+export const isPulseChannel = (key) =>
+  HSBC_PULSE_RULE.channels[key]?.pulse === true;
 export const categoryText = (key) =>
   ({
     __proto__: null,
@@ -31,6 +38,8 @@ function applyReview(transaction, { category, channel }, at) {
     throw new Error('交易分类无效');
   if (channel !== undefined && !REVIEW_CHANNELS.includes(channel))
     throw new Error('支付渠道无效');
+  if (channel === 'macauMop' && transaction.currency !== 'HKD')
+    throw new Error('澳门币签账须以港币记账');
   const categoryChanged =
     category !== undefined && category !== transaction.category;
   const channelChanged =
@@ -44,7 +53,7 @@ function applyReview(transaction, { category, channel }, at) {
       : {
           key: channel,
           uncertain: false,
-          pulse: ['applePay', 'unionpayQr'].includes(channel),
+          pulse: isPulseChannel(channel),
         };
   const nextCategory = category === undefined ? transaction.category : category;
   const change = {

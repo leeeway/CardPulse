@@ -21,7 +21,7 @@ export default function TransactionReviewDialog({
     categoryForTransaction(transaction),
   );
   const channels = REVIEW_CHANNELS.filter(
-    (key) => key !== 'baseOnly' || transaction.currency === 'HKD',
+    (key) => !['baseOnly', 'macauMop'].includes(key) || transaction.currency === 'HKD',
   );
   const [channel, setChannel] = useState(
     channels.includes(transaction.channel?.key)

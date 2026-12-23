@@ -165,9 +165,14 @@ function reconcileSelectedStatements(saved, draft, transactions, affected) {
 
 export function applyDraftTransactionSelection(saved, draft, selected) {
   const settingsChanged = hasDraftSettingsChanges(saved, draft);
+  const settings = {
+    campaigns: draft.campaigns,
+    exchangeRate: draft.exchangeRate,
+    pulse2027: draft.pulse2027,
+  };
   if (!selected.size) {
     return settingsChanged
-      ? normalizeWorkspace({ ...saved, campaigns: draft.campaigns, exchangeRate: draft.exchangeRate })
+      ? normalizeWorkspace({ ...saved, ...settings })
       : saved;
   }
   const affected = new Set();
@@ -198,12 +203,12 @@ export function applyDraftTransactionSelection(saved, draft, selected) {
     ...saved,
     transactions: changed ? transactions : saved.transactions,
     statements: reconcileSelectedStatements(saved, draft, transactions, affected),
-    campaigns: draft.campaigns,
-    exchangeRate: draft.exchangeRate,
+    ...settings,
   });
 }
 
 export function hasDraftSettingsChanges(saved, draft) {
-  return !sameValue(saved.exchangeRate, draft.exchangeRate) ||
+  return !sameValue(saved.pulse2027, draft.pulse2027) ||
+    !sameValue(saved.exchangeRate, draft.exchangeRate) ||
     !sameValue(saved.campaigns, draft.campaigns);
 }

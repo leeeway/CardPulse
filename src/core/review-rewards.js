@@ -2,18 +2,32 @@ import { bankOf } from './banks.js';
 import { calculateCampaign } from './campaigns.js';
 import { calculateRewards } from './rewards.js';
 
-export function previewReviewRewards(before, after, changes, today) {
+export function previewReviewRewards(
+  before,
+  after,
+  changes,
+  today,
+  pulseOptions = {},
+) {
   const rows = [];
   const add = (key, label, currency, previous, next) => {
     if (previous !== next) rows.push({ key, label, currency, previous, next });
   };
   if (changes.some(({ before: tx }) => bankOf(tx) === 'hsbc')) {
-    const previous = calculateRewards(before.transactions, { today });
-    const next = calculateRewards(after.transactions, { today });
+    const estimate = (workspace) =>
+      calculateRewards(workspace.transactions, {
+        today,
+        ...pulseOptions,
+        pulse2027: workspace.pulse2027,
+        hkdCnyRate: workspace.exchangeRate?.rate,
+      });
+    const previous = estimate(before);
+    const next = estimate(after);
     const cny = ({ base, world, pulse }) =>
-      base.cny + world.cashback + pulse.cashback;
+      base.cny + (world.cny ?? world.cashback) + pulse.cashback;
+    const hkd = ({ base, world }) => base.hkd + (world.hkd ?? 0n);
     add('pulse:cny', 'Pulse', 'CNY', cny(previous), cny(next));
-    add('pulse:hkd', 'Pulse', 'HKD', previous.base.hkd, next.base.hkd);
+    add('pulse:hkd', 'Pulse', 'HKD', hkd(previous), hkd(next));
   }
   for (const campaign of before.campaigns) {
     if (

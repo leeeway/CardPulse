@@ -64,12 +64,12 @@ test('Hong Kong date rollover updates Pulse, campaign totals and open explanatio
   await expect(pulse.locator('.pulse-calculation-details')).toContainText(
     '2027-01-01',
   );
-  await expect(pulseTotal).toContainText('4.40');
+  await expect(pulseTotal).toContainText('0.40');
   await expect(campaignTotal).toContainText('15.00');
   await expect(pulseAudit).toContainText('计入 1 笔，排除 2 笔');
   await expect(campaignAudit).toContainText('计入 3 笔，排除 0 笔');
-  await expect(pulse.locator('.pulse-half').first()).toContainText(
-    '2027 · 上半年',
+  await expect(pulse.locator('.pulse-months tbody tr').first()).toContainText(
+    '2027-01',
   );
 
   // A hidden tab resuming also refreshes; clock corrections can move backwards.

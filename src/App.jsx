@@ -357,15 +357,36 @@ export default function App() {
       else next.add(id);
       return next;
     });
+  const [pulseYear, setPulseYear] = useState('');
+  const pulseOptions = useMemo(() => {
+    const year = pulseYear || today.slice(0, 4);
+    return {
+      year,
+      today: year > today.slice(0, 4) ? `${year}-12-31` : today,
+      pulse2027: workspace.pulse2027,
+      hkdCnyRate: rateInfo.rate,
+    };
+  }, [pulseYear, today, workspace.pulse2027, rateInfo.rate]);
   const rewards = useMemo(
-    () =>
-      calculateRewards(bankTransactions, {
-        today,
-        hkdCnyRate: rateInfo.rate,
-        allocateTransactions: showPulseEstimates,
-      }),
-    [bankTransactions, rateInfo.rate, showPulseEstimates, today],
+    () => calculateRewards(bankTransactions, {
+      ...pulseOptions,
+      allocateTransactions: showPulseEstimates,
+    }),
+    [bankTransactions, pulseOptions, showPulseEstimates],
   );
+  const updatePulseDate = (field, value) => {
+    if (unavailable || isDemo || busyRef.current) return;
+    if (value && !value.startsWith('2027-')) {
+      setNotice([{ text: 'Pulse 登记日期无效' }]);
+      return;
+    }
+    const pulse2027 = { ...workspace.pulse2027, [field]: value };
+    if (!value) delete pulse2027[field];
+    const updated = { ...workspace, pulse2027 };
+    if (!Object.keys(pulse2027).length) delete updated.pulse2027;
+    setWorkspace(updated);
+    setDirty(hasVault || hasWorkspaceData(updated));
+  };
   const invalidDateRange = Boolean(
     filters.from && filters.to && filters.from > filters.to,
   );
@@ -411,6 +432,7 @@ export default function App() {
     setBatchReviewOpen(false);
     setLastBatchReview(null);
     setWorkspace(emptyWorkspace());
+    setPulseYear('');
     setFilters(emptyFilters());
     setActiveBank('all');
     setDirty(false);
@@ -1594,6 +1616,34 @@ export default function App() {
                 : t(rateInfo.isFallback ? '汇率暂不可用' : '正在获取汇率…')}
             </span>
           </div>
+          <div className="pulse-options">
+            <label className="field">
+              <span>{t('Pulse 估算年度')}</span>
+              <select aria-label={t('Pulse 估算年度')} value={pulseYear} onChange={(event) => setPulseYear(event.target.value)}>
+                <option value="">{t('跟随香港日期')} · {today.slice(0, 4)}</option>
+                <option value="2026">2026</option>
+                <option value="2027">2027</option>
+              </select>
+            </label>
+            {rewards.pulse.active && ['registeredOn', 'worldFrom'].map((field) => (
+              <label className="field" key={field}>
+                <span>{t(field === 'registeredOn' ? '特别奖赏登记日' : '赏世界 5X 生效日')}</span>
+                <input type="date" min="2027-01-01" max="2027-12-31"
+                  value={workspace.pulse2027?.[field] || ''}
+                  disabled={unavailable || isDemo}
+                  onChange={(event) => updatePulseDate(field, event.target.value)} />
+              </label>
+            ))}
+          </div>
+          {rewards.pulse.active && (
+            <div className="pulse-promo-note small">
+              <strong>{t('每月满 CNY 3,000 后，下一笔合资格消费起额外返 2.6%，每月上限 100 奖赏钱。')}</strong>
+              <p>{t('请填写 Reward+ 登记日和赏世界 5X 实际生效日。留空的项目不计奖，填写后请手动保存。')}</p>
+              {workspace.pulse2027?.worldFrom && rewards.world.estimatedFx &&
+                <p>{t('未设置汇率，赏世界港币额度暂按 1:1 估算。')}</p>}
+            </div>
+          )}
+          {rewards.pulse.monthly && !rewards.pulse.active && <p>{t('该年度暂仅估算基础奖赏。')}</p>}
           <div className="rewards-grid">
             <RewardCard
               title={t('本年预计总返现')}
@@ -1612,23 +1662,33 @@ export default function App() {
                   : '港币部分已折算',
               )}
             />
-            <RewardCard
+            {(!rewards.pulse.monthly || rewards.pulse.active) && <RewardCard
               title={t('赏世界额外奖赏')}
               badge={t('额外 2%')}
               value={rewards.world.cashback}
               progress={rewards.world.progress}
               description={t('已用 {used} / {cap}', {
                 used: fromScaledBigInt(rewards.world.used),
-                cap: '100,000',
+                cap: rewards.pulse.monthly ? '100,000 HKD' : '100,000',
               })}
-            />
-            <RewardCard
+            />}
+            {rewards.pulse.active && <RewardCard
+              title={t('全年特别奖赏')}
+              badge={t('每月额外 2.6%')}
+              value={rewards.pulse.cashback}
+              progress={rewards.pulse.progress}
+              description={`${rewards.pulse.current.label} · ${t('距门槛还差 {gap}，剩余奖赏 {remaining}', {
+                gap: fromScaledBigInt(rewards.pulse.current.toThreshold),
+                remaining: fromScaledBigInt(rewards.pulse.current.remaining),
+              })}`}
+            />}
+            {!rewards.pulse.monthly && <RewardCard
               title={t('Pulse 内地奖赏')}
               badge="Apple Pay / QR +2%"
               value={rewards.pulse.cashback}
               progress={rewards.pulse.progress}
               description={`${t('当前半年额度')} · ${rewards.pulse.progress.toFixed(1)}%`}
-            />
+            />}
           </div>
           <PulseBreakdown
             key={`${workspaceSession}-${vaultLocked}-${isDemo}-${activeBank}`}
@@ -1905,7 +1965,7 @@ export default function App() {
           </div>
         )}
         {showPulseEstimates && filteredList.length > 0 && (
-          <PulseEstimateMethod compact={isMac} today={today} t={t} />
+          <PulseEstimateMethod compact={isMac} result={rewards} t={t} />
         )}
         {macPulsePageRange && pageCount > 1 && (
           <TransactionPagination
@@ -2066,7 +2126,7 @@ export default function App() {
                           transaction={tx}
                           allocation={rewards.allocations.get(tx.id)}
                           compact={isMac}
-                          today={today}
+                          options={pulseOptions}
                           t={t}
                         />
                       )}
@@ -2279,6 +2339,7 @@ export default function App() {
         <BatchReviewDialog
           workspace={workspace}
           selected={batchRows}
+          pulseOptions={pulseOptions}
           today={today}
           onApply={applyBatchReview}
           onClose={() => setBatchReviewOpen(false)}
@@ -2336,12 +2397,17 @@ function TransactionChannel({ transaction, t }) {
     </span>
   );
 }
-function PulseEstimateMethod({ compact, today, t }) {
-  const explanation = (
+function PulseEstimateMethod({ compact, result, t }) {
+  const { today, year } = result;
+  const explanation = result.pulse.monthly ? (
+    <p className="muted small pulse-estimate-summary">
+      {t('{year} 年按交易日期估算，缺失时用记账日期，同日按工作区顺序。澳门币交易的人民币特别奖赏单列。', { year })}
+    </p>
+  ) : (
     <p className="muted small pulse-estimate-summary">
       {t(
         'Pulse 逐笔返现按本年度截至 {date} 的交易估算，金额以原币显示。渠道待确认时按识别结果估算。',
-        { date: today },
+        { date: year < today.slice(0, 4) ? `${year}-12-31` : today },
       )}{' '}
       {t(
         '年度和半年额度按记账日期分配，同日沿用工作区顺序。退款按记账顺序扣回本年奖赏，保留已用消费额度。',
@@ -2361,22 +2427,30 @@ function PulseTransactionEstimate({
   transaction,
   allocation,
   compact,
-  today,
+  options,
   t,
 }) {
   const excluded =
     !allocation && isPulseTransaction(transaction)
-      ? estimatePulseTransaction(transaction, { today })
+      ? estimatePulseTransaction(transaction, options)
       : null;
   const refund = transaction.direction === 'credit';
-  const components =
-    allocation &&
-    transaction.currency === 'CNY' &&
-    t('基础 {base} · 年度 {annual} · 半年 {halfYear}', {
-      base: fromScaledBigInt(allocation.base),
-      annual: fromScaledBigInt(allocation.annual),
-      halfYear: fromScaledBigInt(allocation.halfYear),
-    });
+  const components = allocation && (
+    allocation.specialCny !== undefined
+      ? t('另计特别奖赏 {rate}% · CNY {amount}', {
+          rate: allocation.specialRatePercent.toFixed(1),
+          amount: fromScaledBigInt(allocation.specialCny),
+        })
+      : transaction.currency === 'CNY' && t(
+          allocation.monthly !== undefined
+            ? '基础 {base} · 年度 {annual} · 每月 {special}'
+            : '基础 {base} · 年度 {annual} · 半年 {halfYear}', {
+            base: fromScaledBigInt(allocation.base),
+            annual: fromScaledBigInt(allocation.annual),
+            special: fromScaledBigInt(allocation.monthly ?? 0n),
+            halfYear: fromScaledBigInt(allocation.halfYear ?? 0n),
+          })
+  );
   if (compact) {
     return (
       <td className="pulse-estimate-column transaction-reward">

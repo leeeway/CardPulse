@@ -14,7 +14,7 @@ It is designed for people who want to organize several months of statements whil
 
 - **Organize transactions**: Import PDFs / standard CSVs in batches and view transaction dates, merchants, currencies, amounts, and detected payment channels. Search, filter, and export to CSV.
 - **Check statement balances**: Reconcile each currency using “opening balance + debits − credits = closing balance,” with a status and any difference shown.
-- **Estimate cashback**: Apply the built-in Pulse base and bonus rules, and track annual and half-year spending allowances. Refunds reduce rewards without restoring used allowances.
+- **Estimate cashback** by year and inspect rewards, refund deductions and remaining allowances for each Pulse transaction.
 - **Save encrypted records**: Store encrypted transactions, statement summaries, and campaign configurations in the current browser or desktop app data directory. Restore them with your master password after reloading, or manually lock or clear the vault.
 - **Reduce import mistakes**: Detect repeated PDF content and flag parsing issues and unsaved changes.
 
@@ -80,7 +80,16 @@ Bank views containing HSBC Pulse transactions show 25 rows per page (main branch
 
 CSV exports from these views include the applicable cashback rate, before-cap and after-cap estimates, and the refund deduction. Estimated amounts are numeric and use the currency in each row’s currency column. Non-Pulse rows and inapplicable fields are blank.
 
-The annual and each half-year allowance are allocated independently in posting-date order, with workspace order breaking same-day ties. Refunds draw from earned year-to-date rewards in posting-date order, using the combined capped half-year bonus for that component. Spending allowances stay used after refunds. Allocations use all matched year-to-date records across pages and filters. Rounding to cents can cause display differences. Open Pulse calculation details for the summary.
+**2026 rules** — The annual and each half-year allowance are allocated independently in posting-date order, with workspace order breaking same-day ties. Refunds draw from earned year-to-date rewards in posting-date order, using the combined capped half-year bonus for that component. Spending allowances stay used after refunds. Allocations use all matched year-to-date records across pages and filters. Rounding to cents can cause display differences. Open Pulse calculation details for the summary.
+
+### HSBC Pulse in 2027 (main branch)
+
+Select **2027** in the Pulse panel for a preview. The default follows the Hong Kong date. Enter your Reward+ registration date and the confirmed effective date for the full 5X allocation to overseas spending. Blank dates disable the respective bonuses. Save manually to keep these dates in the encrypted vault.
+
+- **Monthly bonus.** Combine the same holder’s primary and supplementary Pulse cards. Eligible purchases after the monthly threshold earn an extra 2.6%. If eligible purchases of CNY 2,800 and 500 take you past CNY 3,000, the second purchase earns no special bonus. The next eligible CNY 1,000 earns 26 extra RewardCash. The monthly cap is 100 with no carryover. [HSBC special reward terms](https://www.hsbc.com.hk/content/dam/hsbc/hk/docs/credit-cards/diamond/special-reward-terms-and-conditions.pdf)
+- **Eligibility.** Eligible mainland China or Macau purchases from registration day must post within 14 days. Use Apple Pay, Google Pay, Samsung Pay or UnionPay QR via Reward+ or the UnionPay app. Alipay and WeChat Pay do not earn this bonus. Verify merchant location and eligibility. Mark qualifying MOP purchases posted in HKD as `macauMop`. They count 1:1 and the CSV shows the CNY special bonus separately.
+- **Annual bonus.** The estimate uses a 0.4% base plus an optional 2% for the full 5X allocation on up to HKD 100,000 of eligible spending, capped at 2,000 RewardCash. Annual usage uses the reference FX rate, with a 1:1 assumption if missing. Register by October 31 and enter the confirmed effective date. [HSBC Rewards of Your Choice terms](https://www.hsbc.com.hk/content/dam/hsbc/hk/docs/credit-cards/rewards/2027-red-hot-rewards-of-your-choice-terms-and-conditions.pdf)
+- **Review.** Expand Pulse calculation details for monthly progress. Transaction date determines the month, with posting date as fallback and workspace order for ties. Refunds reduce qualifying and rewardable spending in their own month before the cap is reapplied. Estimates cannot match refunds to original purchases or include annual usage on other card products. Verify against HSBC records.
 
 ### Transaction review and statement management
 
@@ -101,7 +110,7 @@ Maintenance improvements in `v0.2.0-beta.3`:
 
 - Clearing data or successfully restoring a backup discards unsaved campaign editor drafts; canceled or failed restores keep the current draft. A workspace containing only a manual exchange rate can also be exported as an encrypted backup.
 
-**Pulse explanations:** Expand the calculation details for CNY/HKD base rewards, annual bonus rewards, both half-year allowances, and annual refund clawbacks. Transaction explanations show inclusion, exclusions, and uncertain channels. The current model combines the two capped half-year reward pools before applying matching annual refunds, without tracing the original purchase. Affected CNY conversions remain unknown without an exchange rate. Available from `v0.2.0-beta.3`; users must still verify current bank terms and eligibility.
+**Pulse explanations** show eligible transactions, exclusions and uncertain channels. Filters and pagination leave the reward calculation unchanged.
 
 Reconciliation statuses:
 
@@ -146,7 +155,7 @@ day,transactionDay,description,amount,currency,direction,category,last4,channel
 2026-10-01,2026-10-01,EXAMPLE SHOP,100.00,HKD,debit,spend,1234,online
 ```
 
-Required columns are `day`, `description`, `amount`, `currency`, and `direction`. Dates use `YYYY-MM-DD`; currencies are `HKD` / `CNY`; amounts are positive, with direction set to `debit` / `credit`. Optional categories are `spend`, `credit`, `repayment`, and `fee`. Channels are `standard`, `applePay`, `unionpayQr`, `online`, `supermarket`, `other`, `baseOnly`, and `exclude`. Store only the last four card digits. Standard CSV deduplication is scoped to the selected bank and card, so identical records from different banks remain separate. An invalid row rejects the entire file with a row number.
+Required columns are `day`, `description`, `amount`, `currency`, and `direction`. Dates use `YYYY-MM-DD`; currencies are `HKD` / `CNY`; amounts are positive, with direction set to `debit` / `credit`. Optional categories are `spend`, `credit`, `repayment`, and `fee`. Channels are `standard`, `applePay`, `googlePay`, `samsungPay`, `macauMop`, `unionpayQr`, `online`, `supermarket`, `other`, `baseOnly`, and `exclude`. Store only the last four card digits. Standard CSV deduplication is scoped to the selected bank and card, so identical records from different banks remain separate. An invalid row rejects the entire file with a row number.
 
 ### Configuring reward estimates
 

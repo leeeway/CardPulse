@@ -1,3 +1,4 @@
+import { PULSE_2027 } from './rules/hsbc_pulse.js';
 /**
  * 信用卡返现与额度精算引擎
  * 采用 BigInt 放大 100,000 倍（十万分之一元）消除浮点误差
@@ -72,10 +73,11 @@ export function calculateRewards(
     hkdCnyRate = null,
     overrides = {},
     allocateTransactions = false,
+    year = today.slice(0, 4),
+    pulse2027 = {},
   } = {},
 ) {
-  const year = today.slice(0, 4);
-  const midYear = `${year}-07-01`;
+  const modern = year >= PULSE_2027.year;
 
   let cnyGross = 0n,
     cnyRefunds = 0n;
@@ -88,21 +90,14 @@ export function calculateRewards(
 
   let includedCount = 0;
   let pendingCount = 0;
-  const matchedTransactions = allocateTransactions ? [] : null;
+  const matchedTransactions = allocateTransactions || modern ? [] : null;
 
   for (const tx of transactions) {
-    const match = matchPulseTransaction(tx, today, overrides);
+    const match = matchPulseTransaction(tx, today, overrides, year);
     if (match.pending) pendingCount++;
     if (!match.included) continue;
     const { amount, isCredit, isPulseEligible, refundBaseOnly } = match;
-    matchedTransactions?.push({
-      transaction: tx,
-      amount,
-      isCredit,
-      isPulseEligible,
-      refundBaseOnly,
-    });
-
+    matchedTransactions?.push({ transaction: tx, ...match });
     includedCount++;
 
     if (tx.currency === 'HKD') {
@@ -114,13 +109,13 @@ export function calculateRewards(
     if (tx.currency === 'CNY') {
       if (isCredit) {
         cnyRefunds += amount;
-        if (!refundBaseOnly) {
+        if (!modern && !refundBaseOnly) {
           worldRefunds += amount;
           if (isPulseEligible) pulseRefunds += amount;
         }
       } else {
         cnyGross += amount;
-        if (isPulseEligible) {
+        if (!modern && isPulseEligible) {
           pulseGross += amount;
           pulseHalfSpend[halfOfYear(tx.day)] += amount;
         }
@@ -145,16 +140,76 @@ export function calculateRewards(
   const rateBig = validRate
     ? BigInt(Math.round(hkdCnyRate * Number(FX_SCALE)))
     : null;
-  const hkdConvertedCny =
-    hkdBase === 0n
+  const toCny = (hkd) =>
+    hkd === 0n
       ? 0n
       : rateBig
-        ? (hkdBase * rateBig + FX_SCALE / 2n) / FX_SCALE
+        ? (hkd * rateBig + FX_SCALE / 2n) / FX_SCALE
         : null;
-
+  const hkdConvertedCny = toCny(hkdBase);
   const baseTotalCny =
     hkdConvertedCny === null ? null : cnyBase + hkdConvertedCny;
+  const { world, pulse } = modern
+    ? calculateMonthlyRewards(
+        matchedTransactions,
+        today,
+        year,
+        pulse2027,
+        rateBig,
+        toCny,
+      )
+    : calculateLegacyRewards({
+        today,
+        year,
+        cnyGross,
+        worldRefunds,
+        pulseGross,
+        pulseHalfSpend,
+        pulseRefunds,
+      });
 
+  const totalCny =
+    baseTotalCny === null || world.cashback === null
+      ? null
+      : baseTotalCny + world.cashback + pulse.cashback;
+
+  const result = {
+    today,
+    year,
+    includedCount,
+    pendingCount,
+    base: {
+      cny: cnyBase,
+      hkd: hkdBase,
+      hkdConvertedCny,
+      totalCny: baseTotalCny,
+      cnyGross,
+      cnyRefunds,
+      hkdGross,
+      hkdRefunds,
+    },
+    world,
+    pulse,
+    totalCny,
+  };
+  return allocateTransactions
+    ? {
+        ...result,
+        allocations: allocatePulseTransactions(matchedTransactions, result),
+      }
+    : result;
+}
+
+function calculateLegacyRewards({
+  today,
+  year,
+  cnyGross,
+  worldRefunds,
+  pulseGross,
+  pulseHalfSpend,
+  pulseRefunds,
+}) {
+  const midYear = `${year}-07-01`;
   // 赏世界 5x（额外 2%，年上限 10 万）
   const world = computePool(cnyGross, worldRefunds, ANNUAL_CAP);
 
@@ -184,36 +239,7 @@ export function calculateRewards(
     nextReset: halfIdx === 0 ? midYear : `${Number(year) + 1}-01-01`,
   };
 
-  const totalCny =
-    baseTotalCny === null
-      ? null
-      : baseTotalCny + world.cashback + pulse.cashback;
-
-  const result = {
-    today,
-    year,
-    includedCount,
-    pendingCount,
-    base: {
-      cny: cnyBase,
-      hkd: hkdBase,
-      hkdConvertedCny,
-      totalCny: baseTotalCny,
-      cnyGross,
-      cnyRefunds,
-      hkdGross,
-      hkdRefunds,
-    },
-    world,
-    pulse,
-    totalCny,
-  };
-  return matchedTransactions
-    ? {
-        ...result,
-        allocations: allocatePulseTransactions(matchedTransactions, result),
-      }
-    : result;
+  return { world, pulse };
 }
 
 // Each row gets the change in a pool's cumulative reward at full precision.
@@ -252,23 +278,52 @@ function allocatePulseTransactions(matchedTransactions, result) {
     CNY: baseRefund(result.base.cnyGross),
     HKD: baseRefund(result.base.hkdGross),
   };
-  const annualSpend = spend(result.world.used, BONUS_PER_MILLE);
-  const annualRefund = bonusRefund(result.world.clawback);
-  const halfYearSpends = result.pulse.periods.map(({ used }) =>
-    spend(used, BONUS_PER_MILLE),
-  );
-  const halfYearRefund = bonusRefund(result.pulse.clawback);
-
-  // A stable sort keeps the workspace order for records with the same posting date.
-  matchedTransactions.sort((left, right) =>
-    left.transaction.day.localeCompare(right.transaction.day),
-  );
+  let annualSpend, annualRefund, halfYearSpends, halfYearRefund;
+  if (!result.pulse.monthly) {
+    annualSpend = spend(result.world.used, BONUS_PER_MILLE);
+    annualRefund = bonusRefund(result.world.clawback);
+    halfYearSpends = result.pulse.periods.map(({ used }) =>
+      spend(used, BONUS_PER_MILLE),
+    );
+    halfYearRefund = bonusRefund(result.pulse.clawback);
+    // The monthly path already sorted by transaction date.
+    matchedTransactions.sort((left, right) =>
+      left.transaction.day.localeCompare(right.transaction.day),
+    );
+  }
   const allocations = new Map();
   for (const match of matchedTransactions) {
     const { transaction, amount, isCredit, isPulseEligible, refundBaseOnly } =
       match;
     const { id, currency, day } = transaction;
     const base = (isCredit ? baseRefunds : baseSpends)[currency](amount);
+    if (result.pulse.monthly) {
+      const { annual, monthly, annualRate, monthlyRate, reason } = match;
+      // Macau MOP purchases settle in HKD, while the special reward goes to the CNY account.
+      const rate =
+        BASE_PER_MILLE + annualRate + (currency === 'CNY' ? monthlyRate : 0n);
+      const total = base + annual + (currency === 'CNY' ? monthly : 0n);
+      allocations.set(id, {
+        base,
+        annual,
+        monthly,
+        reason,
+        ratePercent: Number(rate) / 10,
+        beforeCapCashback: rewardAtRate(isCredit ? -amount : amount, rate),
+        cashback: isCredit ? 0n : total,
+        clawback: isCredit ? total : 0n,
+        ...(currency === 'HKD' &&
+          match.macau && {
+            specialRatePercent: Number(monthlyRate) / 10,
+            specialCny: isCredit ? -monthly : monthly,
+            beforeCapSpecialCny: rewardAtRate(
+              isCredit ? -amount : amount,
+              monthlyRate,
+            ),
+          }),
+      });
+      continue;
+    }
     const eligibleForBonus =
       currency === 'CNY' && !(isCredit && refundBaseOnly);
     const annual = eligibleForBonus
@@ -297,6 +352,13 @@ function allocatePulseTransactions(matchedTransactions, result) {
 }
 
 export const PULSE_REASONS = {
+  baseOnly: '仅计基础奖赏',
+  annualOnly: '计入基础及赏世界奖赏',
+  registration: '特别奖赏未登记或交易早于登记日',
+  latePosting: '记账日期不在交易日起 14 天内',
+  threshold: '累计月消费，达标后下一笔起计奖',
+  monthlyBonus: '已达标，适用每月特别奖赏',
+  monthlyRefund: '扣减当月合资格消费及相应特别奖赏',
   outsideYear: '不在本年度估算日期内',
   category: '还款或费用不计奖赏',
   unsupportedCard: '不适用 Pulse 内置模型',
@@ -314,11 +376,11 @@ export function isPulseTransaction({ bankId, ruleId }) {
   return (!bankId || bankId === 'hsbc') && (!ruleId || ruleId === 'hsbc_pulse');
 }
 
-function matchPulseTransaction(tx, today, overrides) {
-  const year = today.slice(0, 4);
+function matchPulseTransaction(tx, today, overrides, year = today.slice(0, 4)) {
+  const day = year >= PULSE_2027.year ? tx.transactionDay || tx.day : tx.day;
   let reason,
     pending = false;
-  if (!tx.day || tx.day < `${year}-01-01` || tx.day > today)
+  if (!tx.day || day.slice(0, 4) !== year || day > today || tx.day > today)
     reason = 'outsideYear';
   else if (['repayment', 'fee'].includes(tx.category)) reason = 'category';
   else if (!isPulseTransaction(tx)) {
@@ -333,7 +395,7 @@ function matchPulseTransaction(tx, today, overrides) {
       included: false,
       reason,
       pending,
-      day: tx.day || null,
+      day: day || null,
       period: null,
     };
   const amount = toScaledBigInt(tx.amount);
@@ -344,7 +406,7 @@ function matchPulseTransaction(tx, today, overrides) {
       included: false,
       reason: 'excluded',
       pending: false,
-      day: tx.day,
+      day,
       period: null,
     };
   const isCredit = tx.direction === 'credit';
@@ -361,7 +423,8 @@ function matchPulseTransaction(tx, today, overrides) {
     reason,
     pending: uncertain,
     uncertain,
-    day: tx.day,
+    day,
+    ...(year >= PULSE_2027.year && { channel }),
     period:
       tx.currency === 'CNY' && isPulseEligible && !isCredit
         ? `${year}-H${halfOfYear(tx.day) + 1}`
@@ -392,29 +455,206 @@ function estimateBeforeCap(
 }
 
 /** Estimate a transaction in its original currency before allocating caps or netting refunds. */
-export function estimatePulseTransaction(
-  transaction,
-  { today = getHongKongDate(), overrides = {} } = {},
-) {
-  const match = matchPulseTransaction(transaction, today, overrides);
-  return match.included
-    ? { included: true, ...estimateBeforeCap(transaction.currency, match) }
-    : { included: false, reason: match.reason };
+export function estimatePulseTransaction(transaction, options = {}) {
+  const {
+    today = getHongKongDate(),
+    year = today.slice(0, 4),
+    overrides = {},
+  } = options;
+  const match = matchPulseTransaction(transaction, today, overrides, year);
+  if (!match.included) return { included: false, reason: match.reason };
+  if (year >= PULSE_2027.year) {
+    // A single purchase has no preceding spend to qualify it for the monthly reward.
+    const { allocations } = calculateRewards([transaction], {
+      ...options,
+      allocateTransactions: true,
+    });
+    const { ratePercent, beforeCapCashback } = allocations.get(transaction.id);
+    return { included: true, ratePercent, cashback: beforeCapCashback };
+  }
+  return { included: true, ...estimateBeforeCap(transaction.currency, match) };
 }
 
-/** Trace eligibility without allocating aggregate caps to individual transactions. */
-export function explainPulseTransactions(
-  transactions,
-  { today = getHongKongDate(), overrides = {} } = {},
-) {
+export function explainPulseTransactions(transactions, options = {}) {
+  const {
+    today = getHongKongDate(),
+    year = today.slice(0, 4),
+    overrides = {},
+  } = options;
+  const allocations =
+    year >= PULSE_2027.year
+      ? options.allocations ||
+        calculateRewards(transactions, {
+          ...options,
+          allocateTransactions: true,
+        }).allocations
+      : null;
   return transactions.map((transaction) => {
     const {
       amount,
       isCredit,
       isPulseEligible,
       refundBaseOnly,
+      channel,
       ...explanation
-    } = matchPulseTransaction(transaction, today, overrides);
+    } = matchPulseTransaction(transaction, today, overrides, year);
+    if (allocations && explanation.included) {
+      explanation.reason = allocations.get(transaction.id).reason;
+      explanation.period = explanation.day.slice(0, 7);
+    }
     return { transaction, ...explanation };
   });
+}
+
+const WORLD_REWARD_CAP = PULSE_2027.worldRewardCap * SCALE;
+const MONTHLY_THRESHOLD = PULSE_2027.monthlyThreshold * SCALE;
+const MONTHLY_REWARD_CAP = PULSE_2027.monthlyRewardCap * SCALE;
+const MONTHLY_RATE = PULSE_2027.monthlyPerMille;
+
+// 2027 special reward terms, clauses 2–10. The qualifying purchase itself
+// never earns a bonus. A refund reduces the month's net qualifying spend and
+// rewardable spend, then the RC cap is applied again.
+function applyMonthlyReward(match, period, registeredOn) {
+  const { day, amount, isCredit, transaction, channel, macau } = match;
+  if (
+    !macau &&
+    !(
+      transaction.currency === 'CNY' && PULSE_2027.cnyChannels.includes(channel)
+    )
+  )
+    return;
+  if (!registeredOn || day < registeredOn) {
+    match.reason = 'registration';
+    return;
+  }
+  const delay = Date.parse(transaction.day) - Date.parse(day);
+  if (delay < 0 || delay > PULSE_2027.postingDays * 86400000) {
+    match.reason = 'latePosting';
+    return;
+  }
+  if (isCredit) {
+    match.reason = 'monthlyRefund';
+    period.refunds += amount;
+    if (period.rewardable > 0n) match.monthlyRate = MONTHLY_RATE;
+    period.rewardable = nonnegative(period.rewardable - amount);
+  } else {
+    if (period.net >= MONTHLY_THRESHOLD) {
+      match.reason = 'monthlyBonus';
+      match.monthlyRate = MONTHLY_RATE;
+      period.rewardable += amount;
+    } else {
+      match.reason = 'threshold';
+    }
+    period.gross += amount;
+  }
+  period.net = nonnegative(period.gross - period.refunds);
+  period.toThreshold = nonnegative(MONTHLY_THRESHOLD - period.net);
+  const reward = minBigInt(
+    MONTHLY_REWARD_CAP,
+    rewardAtRate(period.rewardable, MONTHLY_RATE),
+  );
+  match.monthly = isCredit
+    ? period.cashback - reward
+    : reward - period.cashback;
+  if (isCredit) period.clawback += match.monthly;
+  else period.beforeRefund += match.monthly;
+  period.cashback = reward;
+  period.remaining = MONTHLY_REWARD_CAP - reward;
+}
+
+function calculateMonthlyRewards(
+  matches,
+  today,
+  year,
+  settings,
+  rateBig,
+  toCny,
+) {
+  const active = year === PULSE_2027.year;
+  const periods = Array.from({ length: 12 }, (_, i) => ({
+    label: `${year}-${String(i + 1).padStart(2, '0')}`,
+    gross: 0n,
+    refunds: 0n,
+    net: 0n,
+    toThreshold: MONTHLY_THRESHOLD,
+    rewardable: 0n,
+    cashback: 0n,
+    remaining: MONTHLY_REWARD_CAP,
+    beforeRefund: 0n,
+    clawback: 0n,
+  }));
+  const world = {
+    used: 0n,
+    cap: ANNUAL_CAP,
+    cny: 0n,
+    hkd: 0n,
+    remaining: ANNUAL_CAP,
+    estimatedFx: !rateBig,
+    rewardRemaining: WORLD_REWARD_CAP,
+  };
+  const fx = rateBig || FX_SCALE;
+  // Use the transaction date, retaining ledger order for ties. This also
+  // handles late-posted purchases from the preceding calendar month.
+  matches.sort((a, b) => a.day.localeCompare(b.day));
+  for (const match of matches) {
+    const { day, amount, isCredit, transaction, refundBaseOnly } = match;
+    const cny = transaction.currency === 'CNY';
+    match.macau = !cny && match.channel === 'macauMop';
+    match.annual = match.annualRate = match.monthly = match.monthlyRate = 0n;
+    match.reason = 'baseOnly';
+    if (!active || (isCredit && refundBaseOnly)) continue;
+    if (
+      (cny || match.macau) &&
+      settings.worldFrom &&
+      day >= settings.worldFrom
+    ) {
+      match.reason = 'annualOnly';
+      match.annualRate = BONUS_PER_MILLE;
+      const account = cny ? 'cny' : 'hkd';
+      if (isCredit) {
+        match.annual = minBigInt(
+          world[account],
+          rewardAtRate(amount, BONUS_PER_MILLE),
+        );
+        world[account] -= match.annual;
+      } else {
+        const hkd = cny ? (amount * FX_SCALE + fx / 2n) / fx : amount;
+        const used = minBigInt(hkd, world.remaining);
+        const original =
+          used === hkd ? amount : cny ? (used * fx) / FX_SCALE : used;
+        match.annual = minBigInt(
+          world.rewardRemaining,
+          rewardAtRate(original, BONUS_PER_MILLE),
+        );
+        world.rewardRemaining -= match.annual;
+        world.used += used;
+        world.remaining -= used;
+        world[account] += match.annual;
+      }
+    }
+    applyMonthlyReward(
+      match,
+      periods[Number(day.slice(5, 7)) - 1],
+      settings.registeredOn,
+    );
+  }
+  world.progress = (Number(world.used) / Number(world.cap)) * 100;
+  const converted = toCny(world.hkd);
+  world.cashback = converted === null ? null : world.cny + converted;
+  const current =
+    periods[year < today.slice(0, 4) ? 11 : Number(today.slice(5, 7)) - 1];
+  const sum = (key) =>
+    periods.reduce((total, period) => total + period[key], 0n);
+  const pulse = {
+    monthly: true,
+    active,
+    periods,
+    current,
+    progress: (Number(current.cashback) / Number(MONTHLY_REWARD_CAP)) * 100,
+    refunds: sum('refunds'),
+    beforeRefund: sum('beforeRefund'),
+    clawback: sum('clawback'),
+    cashback: sum('cashback'),
+  };
+  return { world, pulse };
 }

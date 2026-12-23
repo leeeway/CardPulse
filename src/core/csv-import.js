@@ -1,21 +1,15 @@
 import { cents, formatCents } from './reconciliation.js';
 import { isIsoDate } from './campaigns.js';
 import { cardsFor, getBank } from './banks.js';
-import { categoryForTransaction } from './review.js';
+import {
+  categoryForTransaction,
+  REVIEW_CHANNELS,
+  isPulseChannel,
+} from './review.js';
 
 export const CSV_TEMPLATE =
   'day,transactionDay,description,amount,currency,direction,category,last4,channel\r\n2026-10-01,2026-10-01,EXAMPLE SHOP,100.00,HKD,debit,spend,1234,online\r\n';
 export const MAX_CSV_BYTES = 5 * 1024 * 1024;
-const channels = [
-  'standard',
-  'applePay',
-  'unionpayQr',
-  'online',
-  'supermarket',
-  'other',
-  'baseOnly',
-  'exclude',
-];
 function readRows(text) {
   const rows = [];
   let row = [],
@@ -105,8 +99,10 @@ export function parseStandardCsv(text, fileName, { bankId, cardId } = {}) {
         throw new Error('消费和费用须为 debit');
       if (tx.last4 && !/^\d{4}$/.test(tx.last4))
         throw new Error('卡号末四位须为 4 位数字');
-      if (tx.channel && !channels.includes(tx.channel))
+      if (tx.channel && !REVIEW_CHANNELS.includes(tx.channel))
         throw new Error('支付渠道无效');
+      if (tx.channel === 'macauMop' && tx.currency !== 'HKD')
+        throw new Error('澳门币签账须以港币记账');
       return {
         id: `${fileName}:${index}`,
         day: tx.day,
@@ -122,7 +118,7 @@ export function parseStandardCsv(text, fileName, { bankId, cardId } = {}) {
         channel: {
           key: tx.channel || 'standard',
           uncertain: !tx.channel,
-          pulse: ['applePay', 'unionpayQr'].includes(tx.channel),
+          pulse: isPulseChannel(tx.channel),
         },
         notes: [],
         sources: [{ fileName, row: index + 2 }],

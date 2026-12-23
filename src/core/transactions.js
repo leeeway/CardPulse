@@ -71,6 +71,17 @@ export function exportToSafeCsv(
       '退款扣回估算',
     );
 
+  const separateSpecial =
+    pulseAllocations &&
+    transactions.some(
+      (tx) => pulseAllocations.get(tx.id)?.specialCny !== undefined,
+    );
+  if (separateSpecial)
+    headers.push(
+      '特别奖赏比例（另计）',
+      '封顶前特别奖赏（CNY）',
+      '封顶后特别奖赏（CNY）',
+    );
   const escapeCell = escapeCsvCell;
 
   const rows = transactions.map((tx) => [
@@ -92,6 +103,7 @@ export function exportToSafeCsv(
     escapeCell(tx.notes?.join('; ') || ''),
     escapeCell(tx.sources?.map((s) => s.fileName).join(';') || ''),
     ...(pulseAllocations ? pulseCsvCells(tx, pulseAllocations.get(tx.id)) : []),
+    ...(separateSpecial ? specialCsvCells(pulseAllocations.get(tx.id)) : []),
   ]);
 
   const csvContent =
@@ -112,5 +124,14 @@ function pulseCsvCells(transaction, allocation) {
     `"${fromScaledBigInt(allocation.beforeCapCashback)}"`,
     refund ? '""' : `"${fromScaledBigInt(allocation.cashback)}"`,
     refund ? `"${fromScaledBigInt(-allocation.clawback)}"` : '""',
+  ];
+}
+
+function specialCsvCells(allocation) {
+  if (allocation?.specialCny === undefined) return ['""', '""', '""'];
+  return [
+    escapeCsvCell(`${allocation.specialRatePercent.toFixed(1)}%`),
+    `"${fromScaledBigInt(allocation.beforeCapSpecialCny)}"`,
+    `"${fromScaledBigInt(allocation.specialCny)}"`,
   ];
 }
