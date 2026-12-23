@@ -215,8 +215,92 @@ test('A Pulse PDF dated February 2027 applies transaction months, posting cutoff
   await expect(dialog).toContainText('2027-01-29 · 记账日期 2027-02-02');
   await expect(dialog).toContainText('退款扣回 -22.00');
   await expect(dialog).not.toContainText('LATE');
-  await dialog.getByRole('button', { name: '关闭' }).click();
+  await dialog.getByRole('button', { name: '未计入 1 笔' }).click();
+  const late = page.getByRole('dialog', { name: '2027-01 · 未计入特别奖赏' });
+  await expect(late.locator('tbody tr')).toHaveCount(1);
+  await expect(late).toContainText('APPLE PAY LATE');
+  await expect(late).toContainText('2027-01-30 · 记账日期 2027-02-14');
+  await expect(late).toContainText('交易后第 15 天入账，超过 14 天期限');
+  await late.getByRole('button', { name: '关闭' }).click();
+  await page
+    .getByRole('button', { name: '查看 2027-02 未计入特别奖赏的交易，共 1 笔' })
+    .click();
+  const payment = page.getByRole('dialog').locator('tbody tr');
+  await expect(payment).toContainText('PAYMENT RECEIVED');
+  await expect(payment).toContainText('CNY -500.00还款');
+  await expect(payment).toContainText('还款不计入消费');
+  await page.keyboard.press('Escape');
   await expect(
     page.getByRole('button', { name: '查看 2027-02 合资格交易，共 1 笔' }),
   ).toBeVisible();
+});
+
+test('Pulse monthly exclusions remain accessible without qualifying spend and keep independent pages', async ({
+  page,
+}, testInfo) => {
+  await page.clock.setFixedTime(new Date('2027-03-01T04:00:00Z'));
+  await page.setViewportSize({ width: 680, height: 600 });
+  await page.goto('/');
+  const input = page.locator('input[accept=".pdf,.csv"]');
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({
+    name: 'excluded.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'day,description,amount,currency,direction,channel,last4',
+        '2027-01-01,PRIOR,100,CNY,debit,applePay,1111',
+        ...Array.from(
+          { length: 24 },
+          (_, i) => `2027-01-02,OTHER ${i + 1},120,CNY,debit,standard,2222`,
+        ),
+        '2027-01-03,HK CREDIT,12.34,HKD,credit,baseOnly,3333',
+        '2027-01-04,REACH,3000,CNY,debit,applePay,4444',
+      ].join('\n'),
+    ),
+  });
+  await confirmStatementImport(page);
+  await page.getByText('Pulse 计算明细', { exact: true }).click();
+  const month = page.locator('.pulse-months tbody tr').first();
+  await expect(month.getByRole('button')).toHaveCount(1);
+  await month.getByRole('button', { name: /未计入.*27 笔/ }).click();
+  const dialog = page.getByRole('dialog');
+  const rows = dialog.locator('tbody tr');
+  const click = (name) =>
+    dialog.getByRole('button', { name, exact: true }).click();
+  await expect(rows.first()).toContainText('未填写特别奖赏登记日');
+  await click('关闭');
+  await page.getByLabel('特别奖赏登记日').fill('2027-01-02');
+  await expect(month.locator('td').first()).toHaveText('3000.00');
+  const open = month.getByRole('button', { name: /未计入.*26 笔/ });
+  await open.click();
+  await expect(rows).toHaveCount(25);
+  await expect(rows.first()).toContainText('交易早于登记日 2027-01-02');
+  await expect(rows.nth(1)).toContainText('支付渠道不符合特别奖赏条件');
+  await dialog.screenshot({ path: testInfo.outputPath('pulse-excluded.png') });
+  await click('下一页');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('HKD -12.34退款');
+  await expect(rows).toContainText('港币交易未标记为合资格澳门币消费');
+  await expect(rows).toContainText('•••• 3333');
+  await click('合资格 1 笔');
+  await expect(rows).toContainText('3000.00本笔达标');
+  await click('未计入 26 笔');
+  await expect(dialog).toContainText('第 26–26 笔，共 26 笔');
+  await click('关闭');
+  await expect(open).toBeFocused();
+  await expect(month.locator('td').first()).toHaveText('3000.00');
+  await page.getByLabel('语言', { exact: true }).selectOption('zh-TW');
+  await page.setViewportSize({ width: 390, height: 720 });
+  await month.getByRole('button', { name: /未計入.*26 筆/ }).press('Enter');
+  await expect(rows.first()).toContainText('交易早於登記日 2027-01-02');
+  await expect(dialog.getByRole('button', { name: '下一頁' })).toBeInViewport();
+  expect(
+    await dialog
+      .locator('.pulse-month-scroll')
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await dialog.screenshot({
+    path: testInfo.outputPath('pulse-excluded-tw.png'),
+  });
 });

@@ -308,3 +308,109 @@ it('每月明细只含合资格交易，按交易日保留每笔处理后的净�
   assert.equal(summary.pulse.cashback, pulse.cashback);
   assert.equal(summary.pulse.current.entries, undefined);
 });
+
+it('每月未计入原因覆盖各层排除条件，按交易日归月，不改变其他奖赏和原账本', () => {
+  const rows = [
+    tx('late', 100, '02-15', { transactionDay: '2027-01-31' }),
+    tx('prior', 200, '01-01'),
+    tx('reach', 3000, '01-02'),
+    tx('ordinary', 400, '01-04', { channel: { key: 'standard' } }),
+    tx('repayment', 250, '01-04', { ...refund, category: 'repayment' }),
+    tx('fee', 24, '01-04', { category: 'fee' }),
+    tx('unknown', 300, '01-04', {
+      channel: { key: 'standard', uncertain: true },
+    }),
+    tx('manual', 9000, '01-04'),
+    tx('dollar', 13, '01-04', { currency: 'USD' }),
+    tx('hkd', 12.34, '01-04', { ...refund, currency: 'HKD' }),
+    tx('base', 100, '01-04', refund),
+    tx('earlyPosting', 10, '01-04', { transactionDay: '2027-01-05' }),
+    tx('day14', 5000, '02-14', { transactionDay: '2027-01-31' }),
+    tx('atCap', 100, '01-31'),
+    tx('otherBank', 8, '01-01', { bankId: 'other', category: 'fee' }),
+    tx('otherCard', 8, '01-01', { ruleId: 'hsbc_red' }),
+    tx('previous', 8, '01-01', { transactionDay: '2026-12-31' }),
+    tx('futurePosting', 8, '02-16', { transactionDay: '2027-01-31' }),
+  ];
+  const config = {
+    ...options,
+    today: '2027-02-15',
+    overrides: {
+      manual: { channel: 'exclude' },
+      base: { refundBaseOnly: true },
+    },
+  };
+  const before = structuredClone(rows);
+  const result = calculateRewards(rows, config);
+  const { entries, excludedEntries, net, cashback } = result.pulse.periods[0];
+  assert.deepEqual(
+    entries.map((e) => e.transaction.id),
+    ['reach', 'day14', 'atCap'],
+  );
+  assert.equal(net, money('8100'));
+  assert.equal(cashback, money('100'));
+  assert.deepEqual(
+    excludedEntries.map((e) => [e.transaction.id, e.reason]),
+    [
+      ['prior', 'beforeRegistration'],
+      ['ordinary', 'channel'],
+      ['repayment', 'repayment'],
+      ['fee', 'fee'],
+      ['unknown', 'unknownChannel'],
+      ['manual', 'excluded'],
+      ['dollar', 'currency'],
+      ['hkd', 'hkd'],
+      ['base', 'baseOnlyRefund'],
+      ['earlyPosting', 'earlyPosting'],
+      ['late', 'latePosting'],
+    ],
+  );
+  assert.deepEqual(excludedEntries[0].details, { date: '2027-01-02' });
+  assert.equal(excludedEntries[2].amount, money('-250'));
+  assert.equal(excludedEntries[7].amount, money('-12.34'));
+  assert.deepEqual(excludedEntries.at(-1).details, { days: 15, limit: 14 });
+  assert.equal(result.pulse.periods[1].excludedEntries.length, 0);
+  assert.equal(result.allocations.get('ordinary').annual, money('8'));
+  for (const id of [
+    'manual',
+    'repayment',
+    'fee',
+    'dollar',
+    'otherCard',
+    'otherBank',
+    'futurePosting',
+    'previous',
+  ]) {
+    assert.equal(result.allocations.has(id), false, id);
+  }
+  const summary = calculateRewards(rows, {
+    ...config,
+    allocateTransactions: false,
+  });
+  assert.equal(summary.pulse.periods[0].excludedEntries, undefined);
+  for (const key of ['base', 'world', 'includedCount', 'pendingCount'])
+    assert.deepEqual(result[key], summary[key]);
+  assert.equal(result.pulse.cashback, summary.pulse.cashback);
+  assert.deepEqual(rows, before);
+});
+
+it('未登记时保留整月待核对记录，补填后重新分类，不扩展到其他年度', () => {
+  const rows = [tx('shop', 100, '01-02')];
+  const { entries, excludedEntries } = calculateRewards(rows, {
+    ...options,
+    pulse2027: {},
+  }).pulse.periods[0];
+  assert.equal(entries.length, 0);
+  assert.equal(excludedEntries[0].reason, 'notRegistered');
+  assert.equal(
+    calculateRewards(rows, options).pulse.periods[0].excludedEntries.length,
+    0,
+  );
+  for (const year of ['2026', '2028']) {
+    const result = calculateRewards([{ ...rows[0], day: year + '-01-02' }], {
+      ...options,
+      today: year + '-12-31',
+    });
+    assert.equal(result.pulse.periods[0].excludedEntries, undefined);
+  }
+});

@@ -91,13 +91,21 @@ export function calculateRewards(
   let includedCount = 0;
   let pendingCount = 0;
   const matchedTransactions = allocateTransactions || modern ? [] : null;
+  const auditMonthly = allocateTransactions && year === PULSE_2027.year;
 
   for (const tx of transactions) {
     const match = matchPulseTransaction(tx, today, overrides, year);
     if (match.pending) pendingCount++;
+    // Keep even non-reward rows in the monthly audit's stable date order.
+    // They must never enter the spend pools or per-transaction allocations.
+    if (
+      match.included ||
+      (auditMonthly && match.reason !== 'outsideYear' && isPulseTransaction(tx))
+    ) {
+      matchedTransactions?.push({ transaction: tx, ...match });
+    }
     if (!match.included) continue;
     const { amount, isCredit, isPulseEligible, refundBaseOnly } = match;
-    matchedTransactions?.push({ transaction: tx, ...match });
     includedCount++;
 
     if (tx.currency === 'HKD') {
@@ -294,6 +302,7 @@ function allocatePulseTransactions(matchedTransactions, result) {
   }
   const allocations = new Map();
   for (const match of matchedTransactions) {
+    if (!match.included) continue;
     const { transaction, amount, isCredit, isPulseEligible, refundBaseOnly } =
       match;
     const { id, currency, day } = transaction;
@@ -512,6 +521,34 @@ const MONTHLY_THRESHOLD = PULSE_2027.monthlyThreshold * SCALE;
 const MONTHLY_REWARD_CAP = PULSE_2027.monthlyRewardCap * SCALE;
 const MONTHLY_RATE = PULSE_2027.monthlyPerMille;
 
+export const MONTHLY_EXCLUSIONS = {
+  repayment: '还款不计入消费',
+  fee: '费用不计入消费',
+  currency: PULSE_REASONS.currency,
+  excluded: PULSE_REASONS.excluded,
+  baseOnlyRefund: '退款设为仅扣回基础返现',
+  hkd: '港币交易未标记为合资格澳门币消费',
+  channel: '支付渠道不符合特别奖赏条件',
+  unknownChannel: '未识别到合资格支付渠道，请核对',
+  notRegistered: '未填写特别奖赏登记日',
+  beforeRegistration: '交易早于登记日 {date}',
+  earlyPosting: '记账日期早于交易日期，请核对',
+  latePosting: '交易后第 {days} 天入账，超过 {limit} 天期限',
+};
+
+function excludeMonthly(period, match, reason, details) {
+  if (!period.excludedEntries) return;
+  const { transaction, day } = match;
+  const amount = match.amount ?? toScaledBigInt(transaction.amount);
+  period.excludedEntries.push({
+    transaction,
+    day,
+    amount: transaction.direction === 'credit' ? -amount : amount,
+    reason,
+    details,
+  });
+}
+
 // 2027 special reward terms, clauses 2–10. The qualifying purchase itself
 // never earns a bonus. A refund reduces the month's net qualifying spend and
 // rewardable spend, then the RC cap is applied again.
@@ -522,16 +559,32 @@ function applyMonthlyReward(match, period, registeredOn) {
     !(
       transaction.currency === 'CNY' && PULSE_2027.cnyChannels.includes(channel)
     )
-  )
-    return;
+  ) {
+    const reason =
+      transaction.currency === 'HKD'
+        ? 'hkd'
+        : match.uncertain || !transaction.channel?.key
+          ? 'unknownChannel'
+          : 'channel';
+    return excludeMonthly(period, match, reason);
+  }
   if (!registeredOn || day < registeredOn) {
     match.reason = 'registration';
-    return;
+    return registeredOn
+      ? excludeMonthly(period, match, 'beforeRegistration', {
+          date: registeredOn,
+        })
+      : excludeMonthly(period, match, 'notRegistered');
   }
-  const delay = Date.parse(transaction.day) - Date.parse(day);
-  if (delay < 0 || delay > PULSE_2027.postingDays * 86400000) {
+  const delay = (Date.parse(transaction.day) - Date.parse(day)) / 86400000;
+  if (delay < 0 || delay > PULSE_2027.postingDays) {
     match.reason = 'latePosting';
-    return;
+    return delay < 0
+      ? excludeMonthly(period, match, 'earlyPosting')
+      : excludeMonthly(period, match, 'latePosting', {
+          days: delay,
+          limit: PULSE_2027.postingDays,
+        });
   }
   const wasMet = period.net >= MONTHLY_THRESHOLD;
   if (isCredit) {
@@ -600,6 +653,7 @@ function calculateMonthlyRewards(
     beforeRefund: 0n,
     clawback: 0n,
     ...(allocateTransactions && { entries: [] }),
+    ...(active && allocateTransactions && { excludedEntries: [] }),
   }));
   const world = {
     used: 0n,
@@ -616,11 +670,24 @@ function calculateMonthlyRewards(
   matches.sort((a, b) => a.day.localeCompare(b.day));
   for (const match of matches) {
     const { day, amount, isCredit, transaction, refundBaseOnly } = match;
+    const period = periods[Number(day.slice(5, 7)) - 1];
+    if (!match.included) {
+      excludeMonthly(
+        period,
+        match,
+        match.reason === 'category' ? transaction.category : match.reason,
+      );
+      continue;
+    }
     const cny = transaction.currency === 'CNY';
     match.macau = !cny && match.channel === 'macauMop';
     match.annual = match.annualRate = match.monthly = match.monthlyRate = 0n;
     match.reason = 'baseOnly';
-    if (!active || (isCredit && refundBaseOnly)) continue;
+    if (!active) continue;
+    if (isCredit && refundBaseOnly) {
+      excludeMonthly(period, match, 'baseOnlyRefund');
+      continue;
+    }
     if (
       (cny || match.macau) &&
       settings.worldFrom &&
@@ -650,11 +717,7 @@ function calculateMonthlyRewards(
         world[account] += match.annual;
       }
     }
-    applyMonthlyReward(
-      match,
-      periods[Number(day.slice(5, 7)) - 1],
-      settings.registeredOn,
-    );
+    applyMonthlyReward(match, period, settings.registeredOn);
   }
   world.progress = (Number(world.used) / Number(world.cap)) * 100;
   const converted = toCny(world.hkd);

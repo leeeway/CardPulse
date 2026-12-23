@@ -1656,18 +1656,34 @@ footer a {
   cursor: pointer;
 }
 .pulse-month-link button {
-  display: inline-flex;
-  gap: 10px;
-  align-items: baseline;
-  padding: 0;
+  display: block;
+  padding: 3px 0;
   background: none;
   border: none;
-  color: var(--text-main);
+  color: var(--accent);
   font-weight: 600;
   white-space: nowrap;
 }
-.pulse-month-link button span {
+.pulse-month-link button:hover {
+  text-decoration: underline;
+}
+.pulse-month-views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pulse-month-views button {
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--text-muted);
+}
+.pulse-month-views button[aria-pressed="true"],
+.pulse-month-views button:hover {
+  background: var(--accent-soft);
   color: var(--accent);
+}
+.pulse-month-views button[aria-pressed="true"] {
+  border-color: currentColor;
 }
 .pulse-month-link:is(:hover, :focus-within) > * {
   background: var(--accent-soft);
@@ -1719,10 +1735,14 @@ footer a {
   white-space: nowrap;
   text-align: right;
 }
+.pulse-month-scroll td.pulse-month-reason,
 .pulse-month-scroll :is(th, td):first-child {
   text-align: left;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+.pulse-month-exclusions th:last-child {
+  text-align: left;
 }
 .pulse-month-scroll td small {
   font-size: 11px;
@@ -1760,6 +1780,9 @@ footer a {
     grid-template-columns: 1fr 1fr;
     padding: 6px;
     border-bottom: 1px solid var(--border);
+  }
+  .pulse-month-exclusions tr {
+    grid-template-columns: 2fr 3fr;
   }
   .pulse-month-scroll td {
     border: none;
