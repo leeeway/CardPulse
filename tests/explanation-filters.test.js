@@ -1,6 +1,9 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
-import { filterExplanations } from '../src/core/explanation-filters.js';
+import {
+  filterExplanations,
+  filterMonthlyExclusions,
+} from '../src/core/explanation-filters.js';
 const entries = [
   { included: true, reason: 'spend', transaction: { description: 'SHOP ONE' } },
   {
@@ -43,4 +46,52 @@ it('纠正后消失的原因产生空结果，不改变原说明、顺序或金�
     entries.slice(2),
   );
   assert.deepEqual(entries, original);
+});
+
+it('月度未计入原因按商户搜索结果计数，原因之间互不限制，保留零笔选项', () => {
+  const rows = [
+    {
+      reason: 'latePosting',
+      details: { days: 15 },
+      transaction: { description: 'CAFE 北店' },
+    },
+    { reason: 'channel', transaction: { description: 'Cafe 南店' } },
+    {
+      reason: 'latePosting',
+      details: { days: 20 },
+      transaction: { description: '小店' },
+    },
+    { reason: 'fee', transaction: {} },
+  ];
+  const original = structuredClone(rows);
+  const all = filterMonthlyExclusions(rows);
+  assert.deepEqual(all.rows, rows);
+  assert.equal(all.total, 4);
+  assert.equal(all.reasonCounts.get('latePosting'), 2);
+  const filtered = filterMonthlyExclusions(rows, {
+    query: '  cAfE ',
+    reason: 'latePosting',
+  });
+  assert.equal(filtered.total, 2);
+  assert.deepEqual(
+    [...filtered.reasonCounts],
+    [
+      ['latePosting', 1],
+      ['channel', 1],
+      ['fee', 0],
+    ],
+  );
+  assert.deepEqual(filtered.rows, [rows[0]]);
+  const empty = filterMonthlyExclusions(rows, {
+    query: '北店',
+    reason: 'channel',
+  });
+  assert.deepEqual(empty.rows, []);
+  assert.equal(empty.total, 1);
+  assert.equal(empty.reasonCounts.get('channel'), 0);
+  assert.deepEqual(
+    filterMonthlyExclusions(rows, { query: '店', reason: 'latePosting' }).rows,
+    [rows[0], rows[2]],
+  );
+  assert.deepEqual(rows, original);
 });

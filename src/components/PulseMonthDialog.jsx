@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { filterMonthlyExclusions } from '../core/explanation-filters.js';
 import { channelText } from '../core/i18n.js';
 import {
   fromScaledBigInt as money,
@@ -7,6 +8,64 @@ import {
 import TransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
+const DEFAULT_FILTERS = { reason: 'all', query: '' };
+const REASON_LABELS = {
+  repayment: '还款',
+  fee: '费用 / 利息',
+  currency: '不适用的币种',
+  baseOnlyRefund: '仅扣回基础返现',
+  hkd: '未标记澳门币消费',
+  channel: '非合资格支付渠道',
+  unknownChannel: '待确认渠道',
+  notRegistered: '未填写登记日',
+  beforeRegistration: '交易早于登记日',
+  earlyPosting: '记账早于交易',
+  latePosting: '入账超期',
+};
+
+function ExclusionFilters({ filters, results, onChange, t }) {
+  const { reason, query } = filters;
+  return (
+    <div className="pulse-exclusion-filters">
+      <label className="field">
+        <span>{t('未计入原因')}</span>
+        <select
+          aria-label={t('未计入原因')}
+          value={reason}
+          onChange={(event) => onChange({ query, reason: event.target.value })}
+        >
+          <option value="all">
+            {t('全部原因')} · {t('{count} 笔', { count: results.total })}
+          </option>
+          {Array.from(results.reasonCounts, ([key, count]) => (
+            <option key={key} value={key}>
+              {t(REASON_LABELS[key] ?? MONTHLY_EXCLUSIONS[key])} ·{' '}
+              {t('{count} 笔', { count })}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>{t('商户与描述')}</span>
+        <input
+          type="search"
+          autoComplete="off"
+          placeholder={t('按商户与描述搜索')}
+          value={query}
+          onChange={(event) => onChange({ reason, query: event.target.value })}
+        />
+      </label>
+      <button
+        className="btn btn-secondary"
+        type="button"
+        disabled={reason === 'all' && !query}
+        onClick={() => onChange(DEFAULT_FILTERS)}
+      >
+        {t('重置筛选')}
+      </button>
+    </div>
+  );
+}
 
 function thresholdLabel({ wasMet, met }) {
   if (met) return wasMet ? '已达标' : '本笔达标';
@@ -22,6 +81,11 @@ export default function PulseMonthDialog({
   const dialog = useRef(null);
   const scroller = useRef(null);
   const [showExcluded, setShowExcluded] = useState(initialExcluded);
+  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const results = useMemo(
+    () => filterMonthlyExclusions(period.excludedEntries, filters),
+    [period.excludedEntries, filters],
+  );
   const [pageByView, setPageByView] = useState({
     entries: 0,
     excludedEntries: 0,
@@ -30,11 +94,12 @@ export default function PulseMonthDialog({
   const excludedCount = period.excludedEntries?.length || 0;
   const excluded = excludedCount > 0 && (showExcluded || !eligibleCount);
   const view = excluded ? 'excludedEntries' : 'entries';
-  const count = period[view].length;
-  const pages = Math.ceil(count / PAGE_SIZE);
+  const entries = excluded ? results.rows : period.entries;
+  const count = entries.length;
+  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
   const current = Math.min(pageByView[view], pages - 1);
   const start = current * PAGE_SIZE;
-  const rows = period[view].slice(start, start + PAGE_SIZE);
+  const rows = entries.slice(start, start + PAGE_SIZE);
   const columns = excluded
     ? ['商户与描述', '原币金额', '未计入原因']
     : ['商户与描述', '原币金额', '累计净消费', '额外返现', '退款扣回'];
@@ -48,6 +113,11 @@ export default function PulseMonthDialog({
   const close = () => {
     dialog.current.close();
     onClose();
+  };
+
+  const changePage = (next) => {
+    scroller.current.scrollTop = 0;
+    setPageByView((previous) => ({ ...previous, [view]: next }));
   };
 
   return (
@@ -93,11 +163,23 @@ export default function PulseMonthDialog({
         </div>
       )}
       {excluded ? (
-        <p className="small muted">
-          {t('这 {count} 笔未参与当月累计，其他奖赏单独计算。', {
-            count,
-          })}
-        </p>
+        <>
+          <ExclusionFilters
+            filters={filters}
+            results={results}
+            t={t}
+            onChange={(next) => {
+              setFilters(next);
+              changePage(0);
+            }}
+          />
+          <p className="small muted" aria-live="polite">
+            {t('匹配 {count} 笔，共 {total} 笔。其他奖赏单独计算。', {
+              count,
+              total: excludedCount,
+            })}
+          </p>
+        </>
       ) : (
         <>
           <div className="pulse-month-summary">
@@ -125,7 +207,13 @@ export default function PulseMonthDialog({
         ref={scroller}
         tabIndex={0}
       >
+        {!count && (
+          <p className="small muted pulse-exclusion-empty">
+            {t('此范围没有记录')}
+          </p>
+        )}
         <table
+          hidden={!count}
           className={excluded ? 'pulse-month-exclusions' : undefined}
           aria-label={t(excluded ? '未计入特别奖赏' : '每月特别奖赏')}
         >
@@ -213,10 +301,7 @@ export default function PulseMonthDialog({
             end: start + rows.length,
             count,
           })}
-          onPageChange={(next) => {
-            scroller.current.scrollTop = 0;
-            setPageByView({ ...pageByView, [view]: next });
-          }}
+          onPageChange={changePage}
           t={t}
         />
       )}

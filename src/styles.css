@@ -1702,6 +1702,24 @@ footer a {
 .pulse-month-dialog :is(.modal-header, p, .transaction-pagination) {
   margin: 0;
 }
+.pulse-exclusion-filters {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr) auto;
+  align-items: end;
+  gap: 10px;
+}
+.pulse-exclusion-filters .field {
+  margin: 0;
+  gap: 4px;
+}
+.pulse-exclusion-filters :is(input, select, button) {
+  height: 36px;
+  padding: 6px 10px;
+}
+.pulse-exclusion-empty {
+  padding: 28px 10px;
+  text-align: center;
+}
 .pulse-month-summary {
   display: flex;
   flex-wrap: wrap;
@@ -1772,7 +1790,14 @@ footer a {
   .pulse-month-scroll thead {
     display: none;
   }
-  .pulse-month-scroll :is(table, tbody) {
+  .pulse-exclusion-filters {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+  .pulse-exclusion-filters .field:first-child {
+    grid-column: 1 / -1;
+  }
+  .pulse-month-scroll :is(table:not([hidden]), tbody) {
     display: block;
   }
   .pulse-month-scroll tr {

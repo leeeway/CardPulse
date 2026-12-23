@@ -303,4 +303,128 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await dialog.screenshot({
     path: testInfo.outputPath('pulse-excluded-tw.png'),
   });
+  const reason = dialog.getByRole('combobox', { name: '未計入原因' });
+  await reason.selectOption('beforeRegistration');
+  await expect(rows).toHaveCount(1);
+  await expect(reason.locator('option:checked')).toHaveText(
+    '交易早於登記日 · 1 筆',
+  );
+  await dialog.getByRole('searchbox', { name: '商戶與描述' }).fill('other');
+  await expect(dialog).toContainText('符合 0 筆，共 26 筆');
+  await expect(dialog.getByRole('table')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '重設篩選' }).click();
+  await expect(rows).toHaveCount(25);
+});
+
+test('Monthly exclusion filters count merchant matches before reason, resetting only the excluded page', async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date('2027-03-01T04:00:00Z'));
+  await page.setViewportSize({ width: 680, height: 600 });
+  await page.goto('/');
+  const input = page.locator('input[accept=".pdf,.csv"]');
+  await expect(input).toBeEnabled();
+  await input.setInputFiles({
+    name: 'month-filters.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(
+      [
+        'day,transactionDay,description,amount,currency,direction,channel',
+        ...Array.from(
+          { length: 26 },
+          (_, i) => `2027-01-02,,CAFE PAY ${i + 1},120,CNY,debit,applePay`,
+        ),
+        ...Array.from(
+          { length: 26 },
+          (_, i) => `2027-01-03,,CAFE ${i + 1},50,CNY,debit,standard`,
+        ),
+        '2027-01-05,,BAKERY,25,CNY,debit,standard',
+        '2027-02-15,2027-01-31,Cafe Late,12,CNY,debit,applePay',
+        '2027-02-16,2027-01-31,BAKERY LATE,12,CNY,debit,applePay',
+        '2027-02-01,,CAFE FEB,12,CNY,debit,exclude',
+      ].join('\n'),
+    ),
+  });
+  await confirmStatementImport(page);
+  await page.getByLabel('特别奖赏登记日').fill('2027-01-02');
+  await page.getByText('Pulse 计算明细', { exact: true }).click();
+  const months = page.locator('.pulse-months tbody tr');
+  const rewardSnapshot = async () => ({
+    totals: await page
+      .locator('.pulse-section .reward-card-value')
+      .allTextContents(),
+    months: await months.locator('td').allTextContents(),
+  });
+  const before = await rewardSnapshot();
+  await months
+    .first()
+    .getByRole('button', { name: /合资格交易/ })
+    .click();
+  const dialog = page.getByRole('dialog');
+  const click = (name) =>
+    dialog.getByRole('button', { name, exact: true }).click();
+  const rows = dialog.locator('tbody tr');
+  const reason = dialog.getByRole('combobox', { name: '未计入原因' });
+  const search = dialog.getByRole('searchbox', { name: '商户与描述' });
+  const options = reason.locator('option');
+  await click('下一页');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await expect(dialog).toContainText('净奖赏 3.12');
+  await click('未计入 29 笔');
+  await expect(options).toHaveText([
+    '全部原因 · 29 笔',
+    '非合资格支付渠道 · 27 笔',
+    '入账超期 · 2 笔',
+  ]);
+  await click('下一页');
+  await reason.selectOption('channel');
+  await expect(dialog).toContainText('第 1–25 笔，共 27 笔');
+  await click('下一页');
+  await search.fill('  cafe ');
+  await expect(dialog).toContainText('第 1–25 笔，共 26 笔');
+  await expect(options).toHaveText([
+    '全部原因 · 27 笔',
+    '非合资格支付渠道 · 26 笔',
+    '入账超期 · 1 笔',
+  ]);
+  await expect(dialog).toContainText('匹配 26 笔，共 29 笔');
+  await click('下一页');
+  await click('合资格 26 笔');
+  await expect(search).toHaveCount(0);
+  await expect(dialog).toContainText('第 26–26 笔，共 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 29 笔');
+  await expect(search).toHaveValue('  cafe ');
+  await expect(reason).toHaveValue('channel');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('CAFE 26');
+  await reason.selectOption('latePosting');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('Cafe Late');
+  await expect(rows).toContainText('交易后第 15 天入账');
+  await search.fill('Cafe 1');
+  await expect(reason).toHaveValue('latePosting');
+  await expect(options.last()).toHaveText('入账超期 · 0 笔');
+  await expect(dialog).toContainText('此范围没有记录');
+  await expect(rows).toHaveCount(0);
+  await expect(dialog.getByRole('navigation')).toHaveCount(0);
+  await search.clear();
+  await expect(rows).toHaveCount(2);
+  await reason.selectOption('channel');
+  await search.fill('Cafe');
+  await click('下一页');
+  await click('重置筛选');
+  await expect(reason).toHaveValue('all');
+  await expect(search).toHaveValue('');
+  await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await expect(dialog).toContainText('净奖赏 3.12');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+  await months.nth(1).getByRole('button').click();
+  await expect(options).toHaveText([
+    '全部原因 · 1 笔',
+    '已设为不计奖赏 · 1 笔',
+  ]);
 });
