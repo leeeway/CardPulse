@@ -1,12 +1,13 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
-import { isIsoDate } from '../core/campaigns.js';
+import { isInDateRange, transactionDate, transactionDateRangeError } from '../core/transaction-dates.js';
 import { channelText } from '../core/i18n.js';
 import { RECOVERY_BATCH_SORT } from '../core/preferences.js';
 import { cents } from '../core/reconciliation.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
 import { changedTransactionFields } from '../core/recovery-draft.js';
+import TransactionDateRange from './TransactionDateRange.jsx';
 import BatchTransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
@@ -57,22 +58,6 @@ function transactionId(group, row) {
 function transactionVersions(group, row) {
   if (group === 'changed') return row;
   return group === 'added' ? { after: row } : { before: row };
-}
-
-function transactionDate(transaction) {
-  return transaction.transactionDay || transaction.day;
-}
-
-function isInTransactionDateRange(transaction, from, to) {
-  const date = transactionDate(transaction);
-  return (!from || date >= from) && (!to || date <= to);
-}
-
-function transactionDateRangeError(from, to) {
-  if ((from && !isIsoDate(from)) || (to && !isIsoDate(to))) {
-    return '日期须为有效的 YYYY-MM-DD';
-  }
-  return from && to && from > to ? '起始日期不能晚于结束日期' : '';
 }
 
 function transactionAmount(transaction) {
@@ -321,54 +306,6 @@ function TransactionSearch({ inputRef, label, value, onChange, disabled, t }) {
   );
 }
 
-function TransactionDateRange({ from, to, error, onChange, disabled, t }) {
-  const errorId = useId();
-  return (
-    <>
-      <div
-        className="recovery-transaction-controls recovery-transaction-filters"
-        role="group"
-        aria-label={t('按交易日期筛选')}
-      >
-        <label className="field">
-          <span>{t('交易起始日期')}</span>
-          <input
-            type="date"
-            value={from}
-            max={to || undefined}
-            disabled={disabled}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? errorId : undefined}
-            onChange={(event) => onChange(event.target.value, to)}
-          />
-        </label>
-        <label className="field">
-          <span>{t('交易截止日期')}</span>
-          <input
-            type="date"
-            value={to}
-            min={from || undefined}
-            disabled={disabled}
-            aria-invalid={Boolean(error)}
-            aria-describedby={error ? errorId : undefined}
-            onChange={(event) => onChange(from, event.target.value)}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn btn-secondary"
-          disabled={disabled || (!from && !to)}
-          onClick={() => onChange('', '')}
-        >
-          {t('清空日期筛选')}
-        </button>
-      </div>
-      <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
-      {error && <p className="error" id={errorId} role="alert">{t(error)}</p>}
-    </>
-  );
-}
-
 function TransactionBankCardFilter({ bank, card, options, onChange, disabled, locale, t }) {
   return (
     <div
@@ -603,7 +540,7 @@ function HiddenClearBatchDialog({
     const matchesBankCard = bankCardMatcher(bank, card);
     const matchesAmount = currencyAmountMatcher(currency, minimumCents, maximumCents);
     return entries.filter(({ transaction }) =>
-      isInTransactionDateRange(transaction, from, to) &&
+      isInDateRange(transactionDate(transaction), from, to) &&
       matchesBankCard(transaction) &&
       matchesAmount(transaction) &&
       (!query || transaction.description.toLowerCase().includes(query)),
@@ -728,6 +665,7 @@ function HiddenClearBatchDialog({
           t={t}
         />
         <TransactionDateRange
+          className="recovery-transaction-controls recovery-transaction-filters"
           from={from}
           to={to}
           error={dateError}
@@ -1129,7 +1067,7 @@ export default function RecoveryTransactionChanges({
     const matchesBankCard = bankCardMatcher(bank, card);
     const matchesAmount = currencyAmountMatcher(currency, minimumCents, maximumCents);
     const matches = (transaction) =>
-      isInTransactionDateRange(transaction, from, to) &&
+      isInDateRange(transactionDate(transaction), from, to) &&
       matchesBankCard(transaction) &&
       matchesAmount(transaction) &&
       (!query || transaction.description.toLowerCase().includes(query));
@@ -1269,6 +1207,7 @@ export default function RecoveryTransactionChanges({
         t={t}
       />
       <TransactionDateRange
+        className="recovery-transaction-controls recovery-transaction-filters"
         from={from}
         to={to}
         error={dateError}

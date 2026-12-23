@@ -5,10 +5,11 @@ import {
   fromScaledBigInt as money,
   MONTHLY_EXCLUSIONS,
 } from '../core/rewards.js';
+import TransactionDateRange from './TransactionDateRange.jsx';
 import TransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
-const DEFAULT_FILTERS = { reason: 'all', query: '' };
+const DEFAULT_FILTERS = { reason: 'all', query: '', from: '', to: '' };
 const REASON_LABELS = {
   repayment: '还款',
   fee: '费用 / 利息',
@@ -24,46 +25,60 @@ const REASON_LABELS = {
 };
 
 function ExclusionFilters({ filters, results, onChange, t }) {
-  const { reason, query } = filters;
+  const { reason, query, from, to } = filters;
   return (
-    <div className="pulse-exclusion-filters">
-      <label className="field">
-        <span>{t('未计入原因')}</span>
-        <select
-          aria-label={t('未计入原因')}
-          value={reason}
-          onChange={(event) => onChange({ query, reason: event.target.value })}
-        >
-          <option value="all">
-            {t('全部原因')} · {t('{count} 笔', { count: results.total })}
-          </option>
-          {Array.from(results.reasonCounts, ([key, count]) => (
-            <option key={key} value={key}>
-              {t(REASON_LABELS[key] ?? MONTHLY_EXCLUSIONS[key])} ·{' '}
-              {t('{count} 笔', { count })}
+    <>
+      <div className="pulse-exclusion-filters">
+        <label className="field">
+          <span>{t('未计入原因')}</span>
+          <select
+            aria-label={t('未计入原因')}
+            value={reason}
+            onChange={(event) =>
+              onChange({ ...filters, reason: event.target.value })
+            }
+          >
+            <option value="all">
+              {t('全部原因')} · {t('{count} 笔', { count: results.total })}
             </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>{t('商户与描述')}</span>
-        <input
-          type="search"
-          autoComplete="off"
-          placeholder={t('按商户与描述搜索')}
-          value={query}
-          onChange={(event) => onChange({ reason, query: event.target.value })}
-        />
-      </label>
-      <button
-        className="btn btn-secondary"
-        type="button"
-        disabled={reason === 'all' && !query}
-        onClick={() => onChange(DEFAULT_FILTERS)}
-      >
-        {t('重置筛选')}
-      </button>
-    </div>
+            {Array.from(results.reasonCounts, ([key, count]) => (
+              <option key={key} value={key}>
+                {t(REASON_LABELS[key] ?? MONTHLY_EXCLUSIONS[key])} ·{' '}
+                {t('{count} 笔', { count })}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>{t('商户与描述')}</span>
+          <input
+            type="search"
+            autoComplete="off"
+            placeholder={t('按商户与描述搜索')}
+            value={query}
+            onChange={(event) =>
+              onChange({ ...filters, query: event.target.value })
+            }
+          />
+        </label>
+        <button
+          className="btn btn-secondary"
+          type="button"
+          disabled={reason === 'all' && !query && !from && !to}
+          onClick={() => onChange(DEFAULT_FILTERS)}
+        >
+          {t('重置筛选')}
+        </button>
+      </div>
+      <TransactionDateRange
+        className="pulse-exclusion-filters pulse-exclusion-dates"
+        from={from}
+        to={to}
+        error={results.dateError}
+        onChange={(from, to) => onChange({ ...filters, from, to })}
+        t={t}
+      />
+    </>
   );
 }
 

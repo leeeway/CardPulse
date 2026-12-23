@@ -95,3 +95,59 @@ it('月度未计入原因按商户搜索结果计数，原因之间互不限制�
   );
   assert.deepEqual(rows, original);
 });
+
+it('未计入明细按计奖日期包含范围两端，先合并日期与商户再按原因筛选', () => {
+  const entries = [
+    {
+      day: '2027-01-02',
+      reason: 'channel',
+      transaction: { description: 'CAFE A' },
+    },
+    {
+      day: '2027-01-03',
+      reason: 'channel',
+      transaction: { description: 'Cafe B' },
+    },
+    {
+      day: '2027-01-04',
+      reason: 'fee',
+      transaction: { description: 'ANNUAL FEE' },
+    },
+    {
+      day: '2027-01-05',
+      reason: 'latePosting',
+      transaction: { description: 'Cafe C', day: '2027-02-01' },
+    },
+    {
+      day: '2027-01-06',
+      reason: 'channel',
+      transaction: { description: 'Cafe D' },
+    },
+  ];
+  const before = structuredClone(entries);
+  const select = (filters) => filterMonthlyExclusions(entries, filters);
+  const from = '2027-01-03',
+    to = '2027-01-05';
+  const result = select({ from, to, query: ' cafe ', reason: 'latePosting' });
+  assert.deepEqual(result.rows, [entries[3]]);
+  assert.equal(result.total, 2);
+  assert.deepEqual(
+    [...result.reasonCounts],
+    [
+      ['channel', 1],
+      ['fee', 0],
+      ['latePosting', 1],
+    ],
+  );
+  assert.deepEqual(select({ from }).rows, entries.slice(1));
+  assert.deepEqual(select({ to }).rows, entries.slice(0, 4));
+  assert.deepEqual(select({ from, to: from }).rows, [entries[1]]);
+  for (const bad of [{ from: to, to: from }, { from: '2027-02-29' }]) {
+    const invalid = select(bad);
+    assert.ok(invalid.dateError);
+    assert.equal(invalid.total, 0);
+    assert.deepEqual(invalid.rows, []);
+    assert.deepEqual([...invalid.reasonCounts.values()], [0, 0, 0]);
+  }
+  assert.deepEqual(entries, before);
+});

@@ -1,3 +1,8 @@
+import {
+  isInDateRange,
+  transactionDateRangeError,
+} from './transaction-dates.js';
+
 function matchesDescription(entry, needle) {
   return (
     !needle ||
@@ -20,21 +25,28 @@ export function filterExplanations(
 
 export function filterMonthlyExclusions(
   entries = [],
-  { reason = 'all', query = '' } = {},
+  { reason = 'all', query = '', from = '', to = '' } = {},
 ) {
   const needle = query.trim().toLowerCase();
+  const dateError = transactionDateRangeError(from, to);
   const reasonCounts = new Map();
   const rows = [];
   let total = 0;
   for (const entry of entries) {
-    // Keep the month's options stable. Counts reflect the search before
-    // applying the selected reason, so other reasons remain comparable.
+    // Keep zero-count options visible. Count date and merchant matches
+    // before narrowing the rows to the selected reason.
     const key = entry.reason;
     if (!reasonCounts.has(key)) reasonCounts.set(key, 0);
-    if (!matchesDescription(entry, needle)) continue;
+    // entry.day is the same effective transaction date used for monthly rewards.
+    if (
+      dateError ||
+      !isInDateRange(entry.day, from, to) ||
+      !matchesDescription(entry, needle)
+    )
+      continue;
     reasonCounts.set(key, reasonCounts.get(key) + 1);
     total++;
     if (reason === 'all' || reason === key) rows.push(entry);
   }
-  return { rows, reasonCounts, total };
+  return { rows, reasonCounts, total, dateError };
 }

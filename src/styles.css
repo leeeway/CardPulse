@@ -1704,7 +1704,7 @@ footer a {
 }
 .pulse-exclusion-filters {
   display: grid;
-  grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr) auto;
+  grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr) 100px;
   align-items: end;
   gap: 10px;
 }
@@ -1794,7 +1794,18 @@ footer a {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
   }
-  .pulse-exclusion-filters .field:first-child {
+  .pulse-exclusion-dates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .pulse-exclusion-dates input {
+    padding-inline: 4px;
+  }
+  .pulse-exclusion-dates button {
+    grid-column: 1 / -1;
+    height: 30px;
+    padding-block: 3px;
+  }
+  .pulse-exclusion-filters:not(.pulse-exclusion-dates) .field:first-child {
     grid-column: 1 / -1;
   }
   .pulse-month-scroll :is(table:not([hidden]), tbody) {
