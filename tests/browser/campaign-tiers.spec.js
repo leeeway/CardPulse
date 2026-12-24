@@ -119,6 +119,9 @@ test('progressive campaigns calculate, share, copy and restore with explicit tie
   await expect(page.getByRole('dialog')).toBeHidden();
   page.once('dialog', (dialog) => dialog.accept());
   await button(page, '清空数据').click();
+  await expect(
+    page.getByRole('status').filter({ hasText: '已清空交易及本地保险库' }),
+  ).toBeVisible();
   await page.locator('input[accept=".cardpulse"]').setInputFiles({
     name: 'synthetic.cardpulse',
     mimeType: 'application/json',
