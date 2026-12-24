@@ -242,3 +242,30 @@ it('Pulse 未计入交易按原币分值包含边界，退款按绝对值匹配�
   }
   assert.deepEqual(entries, before);
 });
+
+it('sorts filtered exclusions by effective date or signed original amount without mutating rewards', () => {
+  const make = (description, day, amount, currency = 'CNY') => ({
+    transaction: { description, currency, amount: '10.00' },
+    day: '2027-01-' + day,
+    reason: 'channel',
+    amount,
+  });
+  const source = Object.freeze([
+    make('Cafe A', '09', 1000n),
+    make('Cafe refund', '07', -1234n, 'HKD'),
+    make('Cafe B', '09', 1000n),
+    make('Cafe C', '06', 999n),
+    make('Shop', '01', 0n),
+  ]);
+  const names = (sort) => {
+    const result = filterMonthlyExclusions(source, { query: 'cafe', sort });
+    assert.equal(result.reasonCounts.get('channel'), 4);
+    assert.equal(result.cardTotal, 4);
+    return result.rows.map((row) => row.transaction.description);
+  };
+  assert.deepEqual(names('dateAsc'), ['Cafe C', 'Cafe refund', 'Cafe A', 'Cafe B']);
+  assert.deepEqual(names('dateDesc'), ['Cafe A', 'Cafe B', 'Cafe refund', 'Cafe C']);
+  assert.deepEqual(names('amountAsc'), ['Cafe refund', 'Cafe C', 'Cafe A', 'Cafe B']);
+  assert.deepEqual(names('amountDesc'), ['Cafe A', 'Cafe B', 'Cafe C', 'Cafe refund']);
+  assert.deepEqual(names('original'), ['Cafe A', 'Cafe refund', 'Cafe B', 'Cafe C']);
+});

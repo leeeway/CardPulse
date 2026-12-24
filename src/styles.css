@@ -1722,6 +1722,25 @@ footer a {
   height: 36px;
   padding: 6px 10px;
 }
+.pulse-exclusion-results {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pulse-exclusion-results label {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  font-size: 12px;
+}
+.pulse-exclusion-results select {
+  width: auto;
+  height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
 .pulse-exclusion-empty {
   padding: 28px 10px;
   text-align: center;

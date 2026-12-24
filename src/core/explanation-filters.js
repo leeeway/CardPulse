@@ -32,6 +32,19 @@ export function cardSuffix(transaction) {
   return /^\d{4}$/.test(transaction.last4) ? transaction.last4 : 'missing';
 }
 
+// Compare the displayed ISO date or signed, scaled original amount (BigInt).
+// Equal keys retain the reward engine's order in either direction.
+function compareValues(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+const exclusionComparators = {
+  dateAsc: (a, b) => compareValues(a.day, b.day),
+  dateDesc: (a, b) => compareValues(b.day, a.day),
+  amountAsc: (a, b) => compareValues(a.amount, b.amount),
+  amountDesc: (a, b) => compareValues(b.amount, a.amount),
+};
+
 export function filterMonthlyExclusions(
   entries = [],
   {
@@ -43,6 +56,7 @@ export function filterMonthlyExclusions(
     currency = '',
     minimum = '',
     maximum = '',
+    sort = 'original',
   } = {},
 ) {
   const needle = query.trim().toLowerCase();
@@ -81,6 +95,9 @@ export function filterMonthlyExclusions(
     reasonCounts.set(key, reasonCounts.get(key) + 1);
     total++;
     if (matchesReason) rows.push(entry);
+  }
+  if (Object.hasOwn(exclusionComparators, sort)) {
+    rows.sort(exclusionComparators[sort]);
   }
   return {
     rows,

@@ -14,6 +14,13 @@ import TransactionDateRange from './TransactionDateRange.jsx';
 import TransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
+const SORT_LABELS = {
+  original: '原顺序',
+  dateAsc: '交易日期（升序）',
+  dateDesc: '交易日期（降序）',
+  amountAsc: '原币金额（升序）',
+  amountDesc: '原币金额（降序）',
+};
 const DEFAULT_FILTERS = {
   reason: 'all',
   query: '',
@@ -160,9 +167,10 @@ export default function PulseMonthDialog({
   const scroller = useRef(null);
   const [showExcluded, setShowExcluded] = useState(initialExcluded);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const [sort, setSort] = useState('original');
   const results = useMemo(
-    () => filterMonthlyExclusions(period.excludedEntries, filters),
-    [period.excludedEntries, filters],
+    () => filterMonthlyExclusions(period.excludedEntries, { ...filters, sort }),
+    [period.excludedEntries, filters, sort],
   );
   const [pageByView, setPageByView] = useState({
     entries: 0,
@@ -251,12 +259,30 @@ export default function PulseMonthDialog({
               changePage(0);
             }}
           />
-          <p className="small muted" aria-live="polite">
-            {t('匹配 {count} 笔，共 {total} 笔。其他奖赏单独计算。', {
-              count,
-              total: excludedCount,
-            })}
-          </p>
+          <div className="pulse-exclusion-results">
+            <p className="small muted" aria-live="polite">
+              {t('匹配 {count} 笔，共 {total} 笔。其他奖赏单独计算。', {
+                count,
+                total: excludedCount,
+              })}
+            </p>
+            <label>
+              {t('排序')}
+              <select
+                value={sort}
+                onChange={(event) => {
+                  setSort(event.target.value);
+                  changePage(0);
+                }}
+              >
+                {Object.entries(SORT_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {t(label)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         </>
       ) : (
         <>

@@ -288,6 +288,11 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await dialog.getByLabel('最高金额').fill('12.34');
   await expect(rows).toContainText('HKD -12.34退款');
   await click('清空币种和金额筛选');
+  const sort = dialog.getByRole('combobox', { name: '排序' });
+  await sort.selectOption('amountAsc');
+  await expect(rows.first()).toContainText('HKD -12.34退款');
+  await sort.selectOption('original');
+  await expect(rows.first()).toContainText('PRIOR');
   await click('下一页');
   await click('合资格 1 笔');
   await expect(rows).toContainText('3000.00本笔达标');
@@ -660,6 +665,67 @@ test('Pulse original currency bounds reset only the excluded page and combine wi
   await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
   await click('合资格 26 笔');
   await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Pulse sorts all matching exclusions before paging and keeps eligible rewards independent', async ({
+  page,
+}, testInfo) => {
+  const { rewardSnapshot, dialog, click, rows, reason, search } =
+    await openMonthlyFilterFixture(page);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 29 笔');
+  const sort = dialog.getByRole('combobox', { name: '排序' });
+  const card = dialog.getByRole('combobox', { name: '卡号末四位' });
+  const currency = dialog.getByRole('combobox', { name: '币种' });
+  const from = dialog.getByLabel('交易起始日期');
+  const to = dialog.getByLabel('交易截止日期');
+  const low = dialog.getByLabel('最低金额');
+  const high = dialog.getByLabel('最高金额');
+  await search.fill('cafe');
+  await from.fill('2027-01-03');
+  await to.fill('2027-01-31');
+  await currency.selectOption('CNY');
+  await low.fill('12');
+  await high.fill('50');
+  for (const [order, first, last] of [
+    ['dateDesc', 'Cafe Late', 'CAFE 26'],
+    ['dateAsc', 'CAFE 1', 'Cafe Late'],
+    ['amountAsc', 'Cafe Late', 'CAFE 26'],
+    ['amountDesc', 'CAFE 1', 'Cafe Late'],
+  ]) {
+    await click('下一页');
+    await sort.selectOption(order);
+    await expect(dialog).toContainText('第 1–25 笔，共 27 笔');
+    await expect(rows.first().locator('strong')).toHaveText(first);
+    await click('下一页');
+    await expect(rows.last().locator('strong')).toHaveText(last);
+    await click('上一页');
+  }
+  await card.selectOption('0012');
+  await reason.selectOption('channel');
+  await click('下一页');
+  await sort.selectOption('dateDesc');
+  await expect(dialog).toContainText('第 1–25 笔，共 26 笔');
+  await expect(card).toHaveValue('0012');
+  await expect(reason).toHaveValue('channel');
+  await expect(search).toHaveValue('cafe');
+  await expect(currency).toHaveValue('CNY');
+  await expect(low).toHaveValue('12');
+  await expect(high).toHaveValue('50');
+  await expect(from).toHaveValue('2027-01-03');
+  await expect(to).toHaveValue('2027-01-31');
+  await dialog.screenshot({ path: testInfo.outputPath('pulse-sort.png') });
+  await click('合资格 26 笔');
+  await expect(sort).toHaveCount(0);
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 29 笔');
+  await expect(sort).toHaveValue('dateDesc');
+  await click('重置筛选');
+  await expect(sort).toHaveValue('dateDesc');
+  await expect(rows.first()).toContainText('2027-01-31');
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
