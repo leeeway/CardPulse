@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { filterMonthlyExclusions } from '../core/explanation-filters.js';
+import {
+  cardSuffix,
+  filterMonthlyExclusions,
+} from '../core/explanation-filters.js';
 import { channelText } from '../core/i18n.js';
 import {
   fromScaledBigInt as money,
@@ -9,7 +12,13 @@ import TransactionDateRange from './TransactionDateRange.jsx';
 import TransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
-const DEFAULT_FILTERS = { reason: 'all', query: '', from: '', to: '' };
+const DEFAULT_FILTERS = {
+  reason: 'all',
+  query: '',
+  from: '',
+  to: '',
+  last4: 'all',
+};
 const REASON_LABELS = {
   repayment: '还款',
   fee: '费用 / 利息',
@@ -25,10 +34,17 @@ const REASON_LABELS = {
 };
 
 function ExclusionFilters({ filters, results, onChange, t }) {
-  const { reason, query, from, to } = filters;
+  const { reason, query, from, to, last4 } = filters;
+  const showCards = results.cardCounts.size > 1;
   return (
     <>
-      <div className="pulse-exclusion-filters">
+      <div
+        className={
+          showCards
+            ? 'pulse-exclusion-filters pulse-exclusion-cards'
+            : 'pulse-exclusion-filters'
+        }
+      >
         <label className="field">
           <span>{t('未计入原因')}</span>
           <select
@@ -49,6 +65,29 @@ function ExclusionFilters({ filters, results, onChange, t }) {
             ))}
           </select>
         </label>
+        {showCards && (
+          <label className="field">
+            <span>{t('卡号末四位')}</span>
+            <select
+              aria-label={t('卡号末四位')}
+              value={last4}
+              onChange={(event) =>
+                onChange({ ...filters, last4: event.target.value })
+              }
+            >
+              <option value="all">
+                {t('全部卡片')} ·{' '}
+                {t('{count} 笔', { count: results.cardTotal })}
+              </option>
+              {Array.from(results.cardCounts, ([suffix, count]) => (
+                <option key={suffix} value={suffix}>
+                  {suffix === 'missing' ? t('末四位未记录') : suffix} ·{' '}
+                  {t('{count} 笔', { count })}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="field">
           <span>{t('商户与描述')}</span>
           <input
@@ -64,7 +103,9 @@ function ExclusionFilters({ filters, results, onChange, t }) {
         <button
           className="btn btn-secondary"
           type="button"
-          disabled={reason === 'all' && !query && !from && !to}
+          disabled={
+            reason === 'all' && last4 === 'all' && !query && !from && !to
+          }
           onClick={() => onChange(DEFAULT_FILTERS)}
         >
           {t('重置筛选')}
@@ -253,6 +294,7 @@ export default function PulseMonthDialog({
                 clawback,
               } = entry;
               const refund = tx.direction === 'credit';
+              const suffix = cardSuffix(tx);
               return (
                 <tr key={tx.id}>
                   <td>
@@ -264,7 +306,11 @@ export default function PulseMonthDialog({
                     </small>
                     <small>
                       {t(channelText(tx.channel?.key))}
-                      {tx.last4 && ` · •••• ${tx.last4}`}
+                      {suffix !== 'missing'
+                        ? ` · •••• ${suffix}`
+                        : excluded &&
+                          results.cardCounts.size > 1 &&
+                          ` · ${t('末四位未记录')}`}
                       {tx.channel?.uncertain && ` · ${t('待确认渠道')}`}
                     </small>
                   </td>

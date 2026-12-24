@@ -151,3 +151,39 @@ it('未计入明细按计奖日期包含范围两端，先合并日期与商户�
   }
   assert.deepEqual(entries, before);
 });
+
+it('尾号与原因交叉计数，保留前导零，缺失或格式错误的尾号单独归组', () => {
+  const entries = ['0012', '0012', '1234', undefined, 'bad'].map(
+    (last4, i) => ({
+      transaction: { description: 'Shop', last4 },
+      day: '2027-01-03',
+      reason: i === 1 ? 'fee' : 'channel',
+    }),
+  );
+  const result = filterMonthlyExclusions(entries, {
+    last4: '0012',
+    reason: 'channel',
+  });
+  assert.deepEqual(result.rows, [entries[0]]);
+  assert.equal(result.total, 2);
+  assert.equal(result.cardTotal, 4);
+  assert.deepEqual(
+    [...result.reasonCounts],
+    [
+      ['channel', 1],
+      ['fee', 1],
+    ],
+  );
+  assert.deepEqual(
+    [...result.cardCounts],
+    [
+      ['0012', 1],
+      ['1234', 1],
+      ['missing', 2],
+    ],
+  );
+  assert.deepEqual(
+    filterMonthlyExclusions(entries, { last4: 'missing' }).rows,
+    entries.slice(3),
+  );
+});

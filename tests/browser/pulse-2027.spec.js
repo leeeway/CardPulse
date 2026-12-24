@@ -317,9 +317,7 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await expect(
     dialog.getByRole('button', { name: '清除日期篩選' }),
   ).toBeEnabled();
-  await expect(
-    dialog.getByRole('combobox').locator('option').first(),
-  ).toHaveText('全部原因 · 24 筆');
+  await expect(reason.locator('option').first()).toHaveText('全部原因 · 24 筆');
   await dialog.getByRole('button', { name: '重設篩選' }).click();
   await expect(rows).toHaveCount(25);
 });
@@ -335,19 +333,19 @@ async function openMonthlyFilterFixture(page) {
     mimeType: 'text/csv',
     buffer: Buffer.from(
       [
-        'day,transactionDay,description,amount,currency,direction,channel',
+        'day,transactionDay,description,amount,currency,direction,channel,last4',
         ...Array.from(
           { length: 26 },
-          (_, i) => `2027-01-02,,CAFE PAY ${i + 1},120,CNY,debit,applePay`,
+          (_, i) => `2027-01-02,,CAFE PAY ${i + 1},120,CNY,debit,applePay,0012`,
         ),
         ...Array.from(
           { length: 26 },
-          (_, i) => `2027-01-03,,CAFE ${i + 1},50,CNY,debit,standard`,
+          (_, i) => `2027-01-03,,CAFE ${i + 1},50,CNY,debit,standard,0012`,
         ),
-        '2027-01-05,,BAKERY,25,CNY,debit,standard',
-        '2027-02-15,2027-01-31,Cafe Late,12,CNY,debit,applePay',
-        '2027-02-16,2027-01-31,BAKERY LATE,12,CNY,debit,applePay',
-        '2027-02-01,,CAFE FEB,12,CNY,debit,exclude',
+        '2027-01-05,,BAKERY,25,CNY,debit,standard,',
+        '2027-02-15,2027-01-31,Cafe Late,12,CNY,debit,applePay,1234',
+        '2027-02-16,2027-01-31,BAKERY LATE,12,CNY,debit,applePay,1234',
+        '2027-02-01,,CAFE FEB,12,CNY,debit,exclude,',
       ].join('\n'),
     ),
   });
@@ -537,4 +535,64 @@ test('Monthly exclusions combine inclusive transaction dates, reason and search 
   await expect(dialog).toContainText('净奖赏 3.12');
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Card suffix and reason counts follow the other monthly filters and preserve the qualifying page', async ({
+  page,
+}, testInfo) => {
+  const { rewardSnapshot, dialog, click, rows, reason, search, options } =
+    await openMonthlyFilterFixture(page);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 29 笔');
+  const card = dialog.getByRole('combobox', { name: '卡号末四位' });
+  const cards = card.locator('option');
+  await expect(cards).toHaveText([
+    '全部卡片 · 29 笔',
+    '0012 · 26 笔',
+    '末四位未记录 · 1 笔',
+    '1234 · 2 笔',
+  ]);
+  await click('下一页');
+  await card.selectOption('0012');
+  await expect(dialog).toContainText('第 1–25 笔，共 26 笔');
+  await expect(options.last()).toHaveText('入账超期 · 0 笔');
+  await click('下一页');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 29 笔');
+  await expect(card).toHaveValue('0012');
+  await expect(rows).toContainText('CAFE 26');
+  await card.selectOption('missing');
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('末四位未记录');
+  await search.fill('Cafe');
+  await dialog.getByLabel('交易起始日期').fill('2027-01-03');
+  await reason.selectOption('latePosting');
+  await expect(rows).toHaveCount(0);
+  await expect(cards).toHaveText([
+    '全部卡片 · 1 笔',
+    '0012 · 0 笔',
+    '末四位未记录 · 0 笔',
+    '1234 · 1 笔',
+  ]);
+  await card.selectOption('1234');
+  await expect(rows).toContainText('Cafe Late');
+  await expect(options.last()).toHaveText('入账超期 · 1 笔');
+  await dialog.screenshot({
+    path: testInfo.outputPath('pulse-card-filter.png'),
+  });
+  await click('重置筛选');
+  await expect(card).toHaveValue('all');
+  await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+  await page
+    .locator('.pulse-months tbody tr')
+    .nth(1)
+    .getByRole('button')
+    .click();
+  await expect(card).toHaveCount(0);
 });
