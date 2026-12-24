@@ -1691,6 +1691,10 @@ export default function App() {
             />}
           </div>
           <PulseBreakdown
+            exclusionSort={preferences.pulseExclusionSort}
+            onExclusionSortChange={(sort) =>
+              setPreferences((previous) => ({ ...previous, pulseExclusionSort: sort }))
+            }
             key={`${workspaceSession}-${vaultLocked}-${isDemo}-${activeBank}`}
             result={rewards}
             transactions={bankTransactions}

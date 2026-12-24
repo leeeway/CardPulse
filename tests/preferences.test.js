@@ -13,6 +13,7 @@ it('语言及配色可恢复，无效或禁用存储使用安全默认值', () =
     idleLockMinutes: 0,
     macPulsePageSize: 25,
     recoveryBatchPageSize: 25,
+    pulseExclusionSort: 'original',
     recoveryBatchSort: 'original',
   });
   assert.equal(
@@ -48,6 +49,7 @@ it('语言及配色可恢复，无效或禁用存储使用安全默认值', () =
     idleLockMinutes: 0,
     macPulsePageSize: 25,
     recoveryBatchPageSize: 25,
+    pulseExclusionSort: 'original',
     recoveryBatchSort: 'original',
   });
 });
@@ -140,4 +142,23 @@ it('翻译动态文案和诊断信息，不更改商户原始文本', () => {
   );
   assert.equal(translate('zh-TW', 'SHOP 商户原文'), 'SHOP 商户原文');
   assert.equal(translate('zh-CN', '活动名称'), '活动名称');
+});
+it('Pulse 未计入交易只记住有效排序，独立于批次排序，不保存筛选和页码', () => {
+  let saved;
+  const storage = {
+    getItem: () => saved,
+    setItem: (_key, raw) => (saved = raw),
+  };
+  const valid = ['original', 'dateAsc', 'dateDesc', 'amountAsc', 'amountDesc'];
+  for (const sort of [...valid, undefined, null, 'unknown', '__proto__', ['dateAsc']]) {
+    const expected = valid.includes(sort) ? sort : 'original';
+    saved = JSON.stringify({ pulseExclusionSort: sort, recoveryBatchSort: 'amountAsc' });
+    const current = readPreferences(storage);
+    assert.equal(current.pulseExclusionSort, expected);
+    savePreferences({
+      ...current, pulseExclusionSort: sort, page: 3, filters: { query: 'private' },
+    }, storage);
+    assert.deepEqual(JSON.parse(saved), current);
+    assert.equal(readPreferences(storage).recoveryBatchSort, 'amountAsc');
+  }
 });

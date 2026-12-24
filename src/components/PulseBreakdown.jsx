@@ -7,7 +7,9 @@ import {
 import TransactionExplanations from './TransactionExplanations.jsx';
 import PulseMonthDialog from './PulseMonthDialog.jsx';
 
-export default function PulseBreakdown({ result, transactions, rate, t }) {
+export default function PulseBreakdown({
+  result, transactions, rate, exclusionSort, onExclusionSortChange, t,
+}) {
   const getEntries = useCallback(
     () =>
       explainPulseTransactions(transactions, {
@@ -138,7 +140,14 @@ export default function PulseBreakdown({ result, transactions, rate, t }) {
             </>
           )}
         </div>
-        {result.pulse.active && <MonthlyBreakdown pulse={result.pulse} t={t} />}
+        {result.pulse.active && (
+          <MonthlyBreakdown
+            pulse={result.pulse}
+            exclusionSort={exclusionSort}
+            onExclusionSortChange={onExclusionSortChange}
+            t={t}
+          />
+        )}
         {!result.pulse.monthly && (
           <p className="notice-inline">
             {t(
@@ -234,9 +243,8 @@ function MonthlyRow({ period, open, t }) {
   );
 }
 
-function MonthlyBreakdown({ pulse, t }) {
+function MonthlyBreakdown({ pulse, exclusionSort, onExclusionSortChange, t }) {
   const [detail, setDetail] = useState(null);
-  const [exclusionSort, setExclusionSort] = useState('original');
   const selected = pulse.periods.find(
     (period) => period.label === detail?.label,
   );
@@ -279,7 +287,7 @@ function MonthlyBreakdown({ pulse, t }) {
             period={selected}
             initialExcluded={detail.excluded}
             sort={exclusionSort}
-            onSortChange={setExclusionSort}
+            onSortChange={onExclusionSortChange}
             onClose={() => setDetail(null)}
             t={t}
           />

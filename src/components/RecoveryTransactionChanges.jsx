@@ -3,7 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { bankOf, cardName, cardsFor, getBank } from '../core/banks.js';
 import { isInDateRange, transactionDate, transactionDateRangeError } from '../core/transaction-dates.js';
 import { channelText } from '../core/i18n.js';
-import { RECOVERY_BATCH_SORT } from '../core/preferences.js';
+import { TRANSACTION_SORT } from '../core/preferences.js';
 import { cents } from '../core/reconciliation.js';
 import { categoryForTransaction, categoryText } from '../core/review.js';
 import { changedTransactionFields } from '../core/recovery-draft.js';
@@ -18,11 +18,11 @@ const HIDDEN_CLEAR_LABELS = {
   all: '取消全部隐藏勾选',
 };
 const BATCH_SORTS = {
-  [RECOVERY_BATCH_SORT.ORIGINAL]: { label: '批次原顺序' },
-  [RECOVERY_BATCH_SORT.DATE_ASC]: { label: '交易日期（升序）', column: 'date', direction: 'ascending' },
-  [RECOVERY_BATCH_SORT.DATE_DESC]: { label: '交易日期（降序）', column: 'date', direction: 'descending' },
-  [RECOVERY_BATCH_SORT.AMOUNT_ASC]: { label: '原币金额（升序）', column: 'amount', direction: 'ascending' },
-  [RECOVERY_BATCH_SORT.AMOUNT_DESC]: { label: '原币金额（降序）', column: 'amount', direction: 'descending' },
+  [TRANSACTION_SORT.ORIGINAL]: { label: '批次原顺序' },
+  [TRANSACTION_SORT.DATE_ASC]: { label: '交易日期（升序）', column: 'date', direction: 'ascending' },
+  [TRANSACTION_SORT.DATE_DESC]: { label: '交易日期（降序）', column: 'date', direction: 'descending' },
+  [TRANSACTION_SORT.AMOUNT_ASC]: { label: '原币金额（升序）', column: 'amount', direction: 'ascending' },
+  [TRANSACTION_SORT.AMOUNT_DESC]: { label: '原币金额（降序）', column: 'amount', direction: 'descending' },
 };
 const GROUPS = [
   ['added', '新增交易 {count}', '新增'],

@@ -3,6 +3,7 @@ import {
   cardSuffix,
   filterMonthlyExclusions,
 } from '../core/explanation-filters.js';
+import { TRANSACTION_SORT } from '../core/preferences.js';
 import { channelText } from '../core/i18n.js';
 import {
   fromScaledBigInt as money,
@@ -15,11 +16,11 @@ import TransactionPagination from './TransactionPagination.jsx';
 
 const PAGE_SIZE = 25;
 const SORT_LABELS = {
-  original: '原顺序',
-  dateAsc: '交易日期（升序）',
-  dateDesc: '交易日期（降序）',
-  amountAsc: '原币金额（升序）',
-  amountDesc: '原币金额（降序）',
+  [TRANSACTION_SORT.ORIGINAL]: '原顺序',
+  [TRANSACTION_SORT.DATE_ASC]: '交易日期（升序）',
+  [TRANSACTION_SORT.DATE_DESC]: '交易日期（降序）',
+  [TRANSACTION_SORT.AMOUNT_ASC]: '原币金额（升序）',
+  [TRANSACTION_SORT.AMOUNT_DESC]: '原币金额（降序）',
 };
 const DEFAULT_FILTERS = {
   reason: 'all',

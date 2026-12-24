@@ -3,7 +3,7 @@ import { IDLE_LOCK_MINUTES } from './idle-lock.js';
 export const LOCALES = ['zh-CN', 'zh-TW'];
 export const THEMES = ['navy', 'light', 'ruby', 'jade'];
 export const TRANSACTION_PAGE_SIZES = [25, 50, 100];
-export const RECOVERY_BATCH_SORT = {
+export const TRANSACTION_SORT = {
   ORIGINAL: 'original',
   DATE_ASC: 'dateAsc',
   DATE_DESC: 'dateDesc',
@@ -12,8 +12,8 @@ export const RECOVERY_BATCH_SORT = {
 };
 const normalizeTransactionPageSize = (size) =>
   TRANSACTION_PAGE_SIZES.includes(size) ? size : TRANSACTION_PAGE_SIZES[0];
-const normalizeRecoveryBatchSort = (sort) =>
-  Object.values(RECOVERY_BATCH_SORT).includes(sort) ? sort : RECOVERY_BATCH_SORT.ORIGINAL;
+const normalizeTransactionSort = (sort) =>
+  Object.values(TRANSACTION_SORT).includes(sort) ? sort : TRANSACTION_SORT.ORIGINAL;
 
 export function readPreferences(
   storage,
@@ -26,7 +26,8 @@ export function readPreferences(
     idleLockMinutes: 0,
     macPulsePageSize: TRANSACTION_PAGE_SIZES[0],
     recoveryBatchPageSize: TRANSACTION_PAGE_SIZES[0],
-    recoveryBatchSort: RECOVERY_BATCH_SORT.ORIGINAL,
+    pulseExclusionSort: TRANSACTION_SORT.ORIGINAL,
+    recoveryBatchSort: TRANSACTION_SORT.ORIGINAL,
   };
   try {
     if (storage === undefined) storage = globalThis.localStorage;
@@ -42,7 +43,8 @@ export function readPreferences(
         : defaults.idleLockMinutes,
       macPulsePageSize: normalizeTransactionPageSize(value?.macPulsePageSize),
       recoveryBatchPageSize: normalizeTransactionPageSize(value?.recoveryBatchPageSize),
-      recoveryBatchSort: normalizeRecoveryBatchSort(value?.recoveryBatchSort),
+      pulseExclusionSort: normalizeTransactionSort(value?.pulseExclusionSort),
+      recoveryBatchSort: normalizeTransactionSort(value?.recoveryBatchSort),
     };
   } catch {
     return defaults;
@@ -66,7 +68,8 @@ export function savePreferences(preferences, storage) {
           : 0,
         macPulsePageSize: normalizeTransactionPageSize(preferences.macPulsePageSize),
         recoveryBatchPageSize: normalizeTransactionPageSize(preferences.recoveryBatchPageSize),
-        recoveryBatchSort: normalizeRecoveryBatchSort(preferences.recoveryBatchSort),
+        pulseExclusionSort: normalizeTransactionSort(preferences.pulseExclusionSort),
+        recoveryBatchSort: normalizeTransactionSort(preferences.recoveryBatchSort),
       }),
     );
   } catch {

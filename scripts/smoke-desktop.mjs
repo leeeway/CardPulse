@@ -1,4 +1,4 @@
-import { _electron as electron } from '@playwright/test';
+import { _electron as electron, expect } from '@playwright/test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -413,6 +413,74 @@ try {
     console.log(
       'PASS: Mac Pulse page size survives an app restart, and reopening or filtering starts at page one with the updated range.',
     );
+
+    const transactions2027 = Array.from({ length: 26 }, (_, i) => [
+      `2027-01-02,PAY ${i + 1},120,CNY,debit,applePay`,
+      `2027-01-03,SHOP ${i + 1},${i + 1},CNY,debit,standard`,
+    ]).flat();
+    await page.locator('input[accept=".pdf,.csv"]').setInputFiles({
+      name: 'pulse-month-sort.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(
+        ['day,description,amount,currency,direction,channel', ...transactions2027].join('\n'),
+      ),
+    });
+    await confirmStatementImport(page);
+    const choose2027 = () => page.getByLabel('Pulse 估算年度').selectOption('2027');
+    await choose2027();
+    await page.getByLabel('特别奖赏登记日').fill('2027-01-02');
+    const button = (name) => page.getByRole('button', { name, exact: true });
+    await button('保存到加密库').click();
+    await page.getByLabel('主密码', { exact: true }).fill(vaultPassword);
+    await button('加密保存').click();
+    const dialog = () => page.getByRole('dialog');
+    await expect(dialog()).toBeHidden();
+    const vaultBytes = () => readFile(join(profile, 'vault.cardpulse'));
+    const saved = await vaultBytes();
+    const rewards = () => page.locator('.pulse-section .reward-card-value, .pulse-months td').allTextContents();
+    const openMonth = async () => {
+      await page.getByText('Pulse 计算明细', { exact: true }).click();
+      await button('查看 2027-01 未计入特别奖赏的交易，共 26 笔').click();
+    };
+    const sort = () => dialog().getByRole('combobox', { name: '排序' });
+    const detailButton = (name) => dialog().getByRole('button', { name, exact: true });
+    const next = () => detailButton('下一页').click();
+    await openMonth();
+    const originalRewards = await rewards();
+    await sort().selectOption('amountDesc');
+    await dialog().getByRole('searchbox').fill('shop');
+    await next();
+    await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
+    await application.close();
+    application = null;
+    assert.deepEqual(await vaultBytes(), saved);
+    application = await launch();
+    page = await application.firstWindow();
+    await button('解锁本地库').click();
+    await page.getByLabel('主密码', { exact: true }).fill(vaultPassword);
+    await button('解锁数据').click();
+    await expect(dialog()).toBeHidden();
+    await choose2027();
+    await openMonth();
+    await expect(sort()).toHaveValue('amountDesc');
+    await expect(dialog()).toContainText('第 1–25 笔，共 26 笔');
+    await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 26');
+    await expect(dialog().getByRole('searchbox')).toHaveValue('');
+    await detailButton('合资格 26 笔').click();
+    await next();
+    await detailButton('未计入 26 笔').click();
+    await dialog().getByRole('searchbox').fill('shop 1');
+    await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 19');
+    await expect(sort()).toHaveValue('amountDesc');
+    await detailButton('重置筛选').click();
+    await expect(sort()).toHaveValue('amountDesc');
+    await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 26');
+    await detailButton('合资格 26 笔').click();
+    await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
+    await detailButton('关闭').click();
+    assert.deepEqual(await rewards(), originalRewards);
+    assert.deepEqual(await vaultBytes(), saved);
+    console.log('PASS: Pulse exclusion sort survives quit, unlock and filter changes. Page one restored, eligible page, rewards and vault unchanged.');
   }
   console.log(
     'PASS: Electron secure origin, isolated renderer, packaged PDF worker, offline startup/import, encrypted PDF password retry and import preview, native encrypted file, manual FX persistence, backup/export/restore, native backup confirmation and cancellation, password changes and old backup compatibility, Pulse calculation explanations, transaction review history, statement deletion, reload, full application restart, idle lock/unlock, and campaign rule imports.',
