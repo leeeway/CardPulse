@@ -236,6 +236,7 @@ function MonthlyRow({ period, open, t }) {
 
 function MonthlyBreakdown({ pulse, t }) {
   const [detail, setDetail] = useState(null);
+  const [exclusionSort, setExclusionSort] = useState('original');
   const selected = pulse.periods.find(
     (period) => period.label === detail?.label,
   );
@@ -277,6 +278,8 @@ function MonthlyBreakdown({ pulse, t }) {
             key={selected.label}
             period={selected}
             initialExcluded={detail.excluded}
+            sort={exclusionSort}
+            onSortChange={setExclusionSort}
             onClose={() => setDetail(null)}
             t={t}
           />

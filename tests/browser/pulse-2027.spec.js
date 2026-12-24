@@ -333,7 +333,7 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await expect(rows).toHaveCount(25);
 });
 
-async function openMonthlyFilterFixture(page) {
+async function openMonthlyFilterFixture(page, extraRows = []) {
   await page.clock.setFixedTime(new Date('2027-03-01T04:00:00Z'));
   await page.setViewportSize({ width: 680, height: 600 });
   await page.goto('/');
@@ -357,6 +357,7 @@ async function openMonthlyFilterFixture(page) {
         '2027-02-15,2027-01-31,Cafe Late,12,CNY,debit,applePay,1234',
         '2027-02-16,2027-01-31,BAKERY LATE,12,CNY,debit,applePay,1234',
         '2027-02-01,,CAFE FEB,12,CNY,debit,exclude,',
+        ...extraRows,
       ].join('\n'),
     ),
   });
@@ -726,6 +727,60 @@ test('Pulse sorts all matching exclusions before paging and keeps eligible rewar
   await click('重置筛选');
   await expect(sort).toHaveValue('dateDesc');
   await expect(rows.first()).toContainText('2027-01-31');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Pulse remembers the last exclusion sort across dialogs and months but resets the page', async ({
+  page,
+}) => {
+  const { months, rewardSnapshot, dialog, click, rows, search } =
+    await openMonthlyFilterFixture(
+      page,
+      Array.from(
+        { length: 25 },
+        (_, i) => `2027-02-02,,SHOP ${i + 1},${i + 20},CNY,debit,standard,0012`,
+      ),
+    );
+  const before = await rewardSnapshot();
+  const sort = dialog.getByRole('combobox', { name: '排序' });
+  const openExcluded = (index) =>
+    months.nth(index).getByRole('button', { name: /未计入/ }).click();
+  const checkFirst = async (order, total, merchant) => {
+    await expect(sort).toHaveValue(order);
+    await expect(dialog).toContainText(`第 1–25 笔，共 ${total} 笔`);
+    await expect(rows.first().locator('strong')).toHaveText(merchant);
+  };
+
+  await click('下一页');
+  await click('未计入 29 笔');
+  await sort.selectOption('amountDesc');
+  await search.fill('cafe');
+  await checkFirst('amountDesc', 27, 'CAFE 1');
+  await click('下一页');
+  await click('重置筛选');
+  await checkFirst('amountDesc', 29, 'CAFE 1');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 29 笔');
+  await click('下一页');
+  await click('关闭');
+
+  await openExcluded(0);
+  await checkFirst('amountDesc', 29, 'CAFE 1');
+  await click('下一页');
+  await page.keyboard.press('Escape');
+  await openExcluded(1);
+  await checkFirst('amountDesc', 26, 'SHOP 25');
+  await sort.selectOption('dateDesc');
+  await click('下一页');
+  await click('关闭');
+  await openExcluded(0);
+  await checkFirst('dateDesc', 29, 'Cafe Late');
+  await sort.selectOption('original');
+  await click('关闭');
+  await openExcluded(1);
+  await checkFirst('original', 26, 'CAFE FEB');
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });

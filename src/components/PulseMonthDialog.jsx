@@ -160,6 +160,8 @@ function thresholdLabel({ wasMet, met }) {
 export default function PulseMonthDialog({
   period,
   initialExcluded,
+  sort,
+  onSortChange,
   onClose,
   t,
 }) {
@@ -167,7 +169,6 @@ export default function PulseMonthDialog({
   const scroller = useRef(null);
   const [showExcluded, setShowExcluded] = useState(initialExcluded);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [sort, setSort] = useState('original');
   const results = useMemo(
     () => filterMonthlyExclusions(period.excludedEntries, { ...filters, sort }),
     [period.excludedEntries, filters, sort],
@@ -271,7 +272,7 @@ export default function PulseMonthDialog({
               <select
                 value={sort}
                 onChange={(event) => {
-                  setSort(event.target.value);
+                  onSortChange(event.target.value);
                   changePage(0);
                 }}
               >
