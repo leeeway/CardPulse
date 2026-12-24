@@ -1,4 +1,9 @@
 import {
+  currencyAmountMatcher,
+  parseAmountBound,
+  transactionAmountRangeError,
+} from './transaction-amounts.js';
+import {
   isInDateRange,
   transactionDateRangeError,
 } from './transaction-dates.js';
@@ -29,10 +34,23 @@ export function cardSuffix(transaction) {
 
 export function filterMonthlyExclusions(
   entries = [],
-  { reason = 'all', query = '', from = '', to = '', last4 = 'all' } = {},
+  {
+    reason = 'all',
+    query = '',
+    from = '',
+    to = '',
+    last4 = 'all',
+    currency = '',
+    minimum = '',
+    maximum = '',
+  } = {},
 ) {
   const needle = query.trim().toLowerCase();
   const dateError = transactionDateRangeError(from, to);
+  const min = parseAmountBound(minimum);
+  const max = parseAmountBound(maximum);
+  const amountError = transactionAmountRangeError(min, max);
+  const matchesAmount = currencyAmountMatcher(currency, min, max);
   const reasonCounts = new Map();
   const cardCounts = new Map();
   let cardTotal = 0;
@@ -47,8 +65,10 @@ export function filterMonthlyExclusions(
     // entry.day is the same effective transaction date used for monthly rewards.
     if (
       dateError ||
+      amountError ||
       !isInDateRange(entry.day, from, to) ||
-      !matchesDescription(entry, needle)
+      !matchesDescription(entry, needle) ||
+      !matchesAmount(entry.transaction)
     )
       continue;
     // Each selector counts matches for all filters except itself.
@@ -62,5 +82,13 @@ export function filterMonthlyExclusions(
     total++;
     if (matchesReason) rows.push(entry);
   }
-  return { rows, reasonCounts, total, cardCounts, cardTotal, dateError };
+  return {
+    rows,
+    reasonCounts,
+    total,
+    cardCounts,
+    cardTotal,
+    dateError,
+    amountError,
+  };
 }

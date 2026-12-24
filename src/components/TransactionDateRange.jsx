@@ -6,6 +6,7 @@ export default function TransactionDateRange({
   error,
   onChange,
   disabled,
+  showHint = true,
   className,
   t,
 }) {
@@ -46,7 +47,9 @@ export default function TransactionDateRange({
           {t('清空日期筛选')}
         </button>
       </div>
-      <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
+      {showHint && (
+        <p className="muted small">{t('没有交易日期时，按记账日期筛选。')}</p>
+      )}
       {error && (
         <p className="error" id={errorId} role="alert">
           {t(error)}

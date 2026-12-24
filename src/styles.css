@@ -1709,7 +1709,10 @@ footer a {
   gap: 10px;
 }
 .pulse-exclusion-cards {
-  grid-template-columns: minmax(180px, 1fr) minmax(150px, 0.8fr) minmax(0, 1fr) 100px;
+  grid-template-columns: minmax(200px, 1fr) minmax(150px, 0.8fr) minmax(0, 1fr) 100px;
+}
+.pulse-exclusion-amounts {
+  grid-template-columns: minmax(118px, 1fr) repeat(2, minmax(0, 1fr)) auto;
 }
 .pulse-exclusion-filters .field {
   margin: 0;
@@ -1779,6 +1782,13 @@ footer a {
   gap: 0 10px;
 }
 @media (max-width: 600px) {
+  .pulse-month-dialog[open] {
+    gap: 6px;
+  }
+  .pulse-exclusion-filters :is(input, select, button) {
+    height: 32px;
+    font-size: 12px;
+  }
   .pulse-month-dialog .modal-header h2 {
     font-size: 15px;
   }
@@ -1800,16 +1810,26 @@ footer a {
   .pulse-exclusion-dates {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .pulse-exclusion-amounts {
+    grid-template-columns: minmax(108px, 1.25fr) repeat(2, minmax(0, 1fr));
+  }
+  .pulse-exclusion-amounts :is(input, select),
   .pulse-exclusion-dates input {
     padding-inline: 4px;
   }
+  .pulse-exclusion-amounts button,
   .pulse-exclusion-dates button {
     grid-column: 1 / -1;
     height: 30px;
     padding-block: 3px;
   }
-  .pulse-exclusion-cards .field:nth-child(2),
-  .pulse-exclusion-filters:not(.pulse-exclusion-dates) .field:first-child {
+  .pulse-exclusion-cards {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  }
+  .pulse-exclusion-cards :is(select, input) {
+    padding-inline: 4px;
+  }
+  .pulse-exclusion-filters:not(.pulse-exclusion-dates, .pulse-exclusion-amounts, .pulse-exclusion-cards) .field:first-child {
     grid-column: 1 / -1;
   }
   .pulse-month-scroll :is(table:not([hidden]), tbody) {

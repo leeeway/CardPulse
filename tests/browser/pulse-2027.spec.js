@@ -283,6 +283,12 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await expect(rows).toContainText('HKD -12.34退款');
   await expect(rows).toContainText('港币交易未标记为合资格澳门币消费');
   await expect(rows).toContainText('•••• 3333');
+  await dialog.getByRole('combobox', { name: '币种' }).selectOption('HKD');
+  await dialog.getByLabel('最低金额').fill('12.34');
+  await dialog.getByLabel('最高金额').fill('12.34');
+  await expect(rows).toContainText('HKD -12.34退款');
+  await click('清空币种和金额筛选');
+  await click('下一页');
   await click('合资格 1 笔');
   await expect(rows).toContainText('3000.00本笔达标');
   await click('未计入 26 笔');
@@ -595,4 +601,65 @@ test('Card suffix and reason counts follow the other monthly filters and preserv
     .getByRole('button')
     .click();
   await expect(card).toHaveCount(0);
+});
+
+test('Pulse original currency bounds reset only the excluded page and combine with all monthly filters', async ({
+  page,
+}, testInfo) => {
+  const { rewardSnapshot, dialog, click, rows, reason, search, options } =
+    await openMonthlyFilterFixture(page);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 29 笔');
+  const card = dialog.getByRole('combobox', { name: '卡号末四位' });
+  const currency = dialog.getByRole('combobox', { name: '币种' });
+  const low = dialog.getByLabel('最低金额');
+  const high = dialog.getByLabel('最高金额');
+  const from = dialog.getByLabel('交易起始日期');
+  const first = () => expect(dialog).toContainText('第 1–25 笔，共 26 笔');
+  await from.fill('2027-01-03');
+  await search.fill('cafe');
+  await card.selectOption('0012');
+  await reason.selectOption('channel');
+  await click('下一页');
+  await currency.selectOption('CNY');
+  await first();
+  await click('下一页');
+  await low.fill('50.00');
+  await first();
+  await click('下一页');
+  await high.fill('50');
+  await first();
+  await expect(options.last()).toHaveText('入账超期 · 0 笔');
+  await expect(card.locator('option:checked')).toHaveText('0012 · 26 笔');
+  await dialog.screenshot({ path: testInfo.outputPath('pulse-amounts.png') });
+  await click('下一页');
+  await click('清空币种和金额筛选');
+  await first();
+  await expect(currency).toHaveValue('');
+  await expect(low).toHaveValue('');
+  await expect(high).toHaveValue('');
+  await expect(from).toHaveValue('2027-01-03');
+  await expect(search).toHaveValue('cafe');
+  await expect(card).toHaveValue('0012');
+  await expect(reason).toHaveValue('channel');
+  await low.fill('50.01');
+  await high.fill('50');
+  await expect(dialog.getByRole('alert')).toHaveText(
+    '最低金额不能高于最高金额。',
+  );
+  await expect(rows).toHaveCount(0);
+  await low.fill('12');
+  await currency.selectOption('HKD');
+  await expect(options.first()).toHaveText('全部原因 · 0 笔');
+  await expect(card.locator('option').first()).toHaveText('全部卡片 · 0 笔');
+  await click('重置筛选');
+  await expect(currency).toHaveValue('');
+  await expect(low).toHaveValue('');
+  await expect(high).toHaveValue('');
+  await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
 });

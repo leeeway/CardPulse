@@ -8,6 +8,8 @@ import {
   fromScaledBigInt as money,
   MONTHLY_EXCLUSIONS,
 } from '../core/rewards.js';
+import { EMPTY_AMOUNT_FILTER } from '../core/transaction-amounts.js';
+import TransactionAmountFilter from './TransactionAmountFilter.jsx';
 import TransactionDateRange from './TransactionDateRange.jsx';
 import TransactionPagination from './TransactionPagination.jsx';
 
@@ -18,6 +20,7 @@ const DEFAULT_FILTERS = {
   from: '',
   to: '',
   last4: 'all',
+  ...EMPTY_AMOUNT_FILTER,
 };
 const REASON_LABELS = {
   repayment: '还款',
@@ -34,7 +37,8 @@ const REASON_LABELS = {
 };
 
 function ExclusionFilters({ filters, results, onChange, t }) {
-  const { reason, query, from, to, last4 } = filters;
+  const { reason, query, from, to, last4, currency, minimum, maximum } =
+    filters;
   const showCards = results.cardCounts.size > 1;
   return (
     <>
@@ -104,7 +108,14 @@ function ExclusionFilters({ filters, results, onChange, t }) {
           className="btn btn-secondary"
           type="button"
           disabled={
-            reason === 'all' && last4 === 'all' && !query && !from && !to
+            reason === 'all' &&
+            last4 === 'all' &&
+            !query &&
+            !from &&
+            !to &&
+            !currency &&
+            !minimum &&
+            !maximum
           }
           onClick={() => onChange(DEFAULT_FILTERS)}
         >
@@ -115,8 +126,19 @@ function ExclusionFilters({ filters, results, onChange, t }) {
         className="pulse-exclusion-filters pulse-exclusion-dates"
         from={from}
         to={to}
+        showHint={false}
         error={results.dateError}
         onChange={(from, to) => onChange({ ...filters, from, to })}
+        t={t}
+      />
+      <TransactionAmountFilter
+        className="pulse-exclusion-filters pulse-exclusion-amounts"
+        currency={currency}
+        minimum={minimum}
+        maximum={maximum}
+        error={results.amountError}
+        hint="缺交易日时用记账日。原币金额含上下限，退款按绝对值匹配。"
+        onChange={(patch) => onChange({ ...filters, ...patch })}
         t={t}
       />
     </>

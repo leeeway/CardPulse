@@ -187,3 +187,58 @@ it('尾号与原因交叉计数，保留前导零，缺失或格式错误的尾�
     entries.slice(3),
   );
 });
+
+it('Pulse 未计入交易按原币分值包含边界，退款按绝对值匹配并联动卡号和原因', () => {
+  const entries = [
+    ['HKD', '9.99', '0012', 'hkd'],
+    ['HKD', '10.00', '0012', 'hkd'],
+    ['HKD', '10.01', '0012', 'fee'],
+    ['CNY', '10.00', '0012', 'channel'],
+    ['HKD', '10.01', '1234', 'hkd'],
+    ['HKD', '10.02', '0012', 'hkd'],
+  ].map(([currency, amount, last4, reason], i) => ({
+    reason,
+    day: '2027-01-03',
+    transaction: {
+      description: 'CAFE',
+      direction: i === 1 ? 'credit' : 'debit',
+      amount,
+      currency,
+      last4,
+    },
+  }));
+  const before = structuredClone(entries);
+  const filters = {
+    currency: 'HKD',
+    minimum: '10',
+    maximum: '10.01',
+    query: 'cafe',
+    from: '2027-01-03',
+    to: '2027-01-03',
+    reason: 'hkd',
+    last4: '0012',
+  };
+  const result = filterMonthlyExclusions(entries, filters);
+  assert.deepEqual(result.rows, [entries[1]]);
+  assert.deepEqual([...result.cardCounts.values()], [1, 1]);
+  assert.deepEqual([...result.reasonCounts.values()], [1, 1, 0]);
+  assert.deepEqual(
+    filterMonthlyExclusions(entries, { minimum: '10', maximum: '10' }).rows,
+    [entries[1], entries[3]],
+  );
+  assert.deepEqual(filterMonthlyExclusions(entries, { maximum: '9.99' }).rows, [
+    entries[0],
+  ]);
+  assert.deepEqual(
+    filterMonthlyExclusions(entries, { minimum: '10.02' }).rows,
+    [entries[5]],
+  );
+  for (const minimum of ['10.02', '0.123', '-1', 'bad']) {
+    const invalid = filterMonthlyExclusions(entries, { ...filters, minimum });
+    assert.ok(invalid.amountError);
+    assert.equal(invalid.total, 0);
+    assert.equal(invalid.cardTotal, 0);
+    assert.deepEqual(invalid.rows, []);
+  }
+  assert.deepEqual(entries, before);
+});
