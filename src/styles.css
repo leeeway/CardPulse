@@ -1794,6 +1794,16 @@ footer a {
 .pulse-month-scroll .pulse-met {
   color: var(--success);
 }
+.pulse-month-dialog nav.transaction-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 4px 8px;
+}
+.pulse-month-dialog .transaction-page-controls .btn {
+  padding: 6px 8px;
+  font-size: 12px;
+}
 .pulse-month-dialog .transaction-page-status {
   display: flex;
   align-items: baseline;
@@ -1878,6 +1888,15 @@ footer a {
     display: block;
     color: var(--text-muted);
     font-size: 11px;
+  }
+  .pulse-month-dialog .transaction-page-controls {
+    display: contents;
+  }
+  .pulse-month-dialog .transaction-page-controls .transaction-page-arrows {
+    order: -1;
+  }
+  .pulse-month-dialog .transaction-pagination:has(.transaction-page-controls) .transaction-page-status {
+    order: -2;
   }
   .pulse-month-dialog .transaction-pagination .btn {
     padding: 6px;

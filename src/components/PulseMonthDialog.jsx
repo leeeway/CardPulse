@@ -3,7 +3,7 @@ import {
   cardSuffix,
   filterMonthlyExclusions,
 } from '../core/explanation-filters.js';
-import { TRANSACTION_SORT } from '../core/preferences.js';
+import { TRANSACTION_PAGE_SIZES, TRANSACTION_SORT } from '../core/preferences.js';
 import { channelText } from '../core/i18n.js';
 import {
   fromScaledBigInt as money,
@@ -14,7 +14,7 @@ import TransactionAmountFilter from './TransactionAmountFilter.jsx';
 import TransactionDateRange from './TransactionDateRange.jsx';
 import TransactionPagination from './TransactionPagination.jsx';
 
-const PAGE_SIZE = 25;
+const DEFAULT_PAGE_SIZE = TRANSACTION_PAGE_SIZES[0];
 const SORT_LABELS = {
   [TRANSACTION_SORT.ORIGINAL]: '原顺序',
   [TRANSACTION_SORT.DATE_ASC]: '交易日期（升序）',
@@ -174,6 +174,7 @@ export default function PulseMonthDialog({
     () => filterMonthlyExclusions(period.excludedEntries, { ...filters, sort }),
     [period.excludedEntries, filters, sort],
   );
+  const [excludedPageSize, setExcludedPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pageByView, setPageByView] = useState({
     entries: 0,
     excludedEntries: 0,
@@ -184,10 +185,11 @@ export default function PulseMonthDialog({
   const view = excluded ? 'excludedEntries' : 'entries';
   const entries = excluded ? results.rows : period.entries;
   const count = entries.length;
-  const pages = Math.max(1, Math.ceil(count / PAGE_SIZE));
+  const pageSize = excluded ? excludedPageSize : DEFAULT_PAGE_SIZE;
+  const pages = Math.max(1, Math.ceil(count / pageSize));
   const current = Math.min(pageByView[view], pages - 1);
-  const start = current * PAGE_SIZE;
-  const rows = entries.slice(start, start + PAGE_SIZE);
+  const start = current * pageSize;
+  const rows = entries.slice(start, start + pageSize);
   const columns = excluded
     ? ['商户与描述', '原币金额', '未计入原因']
     : ['商户与描述', '原币金额', '累计净消费', '额外返现', '退款扣回'];
@@ -206,6 +208,11 @@ export default function PulseMonthDialog({
   const changePage = (next) => {
     scroller.current.scrollTop = 0;
     setPageByView((previous) => ({ ...previous, [view]: next }));
+  };
+
+  const changeExcludedPageSize = (size) => {
+    setExcludedPageSize(size);
+    changePage(0);
   };
 
   return (
@@ -402,11 +409,13 @@ export default function PulseMonthDialog({
           </tbody>
         </table>
       </div>
-      {pages > 1 && (
+      {(excluded ? count > 0 : pages > 1) && (
         <TransactionPagination
           label={t(excluded ? '每月未计入交易分页' : '每月合资格交易分页')}
           page={current}
           pageCount={pages}
+          pageSize={pageSize}
+          onPageSizeChange={excluded ? changeExcludedPageSize : undefined}
           range={t('第 {start}–{end} 笔，共 {count} 笔', {
             start: start + 1,
             end: start + rows.length,

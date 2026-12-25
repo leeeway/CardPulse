@@ -305,7 +305,8 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await page.setViewportSize({ width: 390, height: 720 });
   await month.getByRole('button', { name: /未計入.*26 筆/ }).press('Enter');
   await expect(rows.first()).toContainText('交易早於登記日 2027-01-02');
-  await expect(dialog.getByRole('button', { name: '下一頁' })).toBeInViewport();
+  await expect(dialog.getByRole('button', { name: '下一頁' })).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByLabel('跳到頁碼')).toBeInViewport({ ratio: 1 });
   expect(
     await dialog
       .locator('.pulse-month-scroll')
@@ -781,6 +782,79 @@ test('Pulse remembers the last exclusion sort across dialogs and months but rese
   await click('关闭');
   await openExcluded(1);
   await checkFirst('original', 26, 'CAFE FEB');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Pulse exclusion page sizes and direct jumps keep filters, sort and qualifying rewards', async ({
+  page,
+}, testInfo) => {
+  const { dialog, click, rows, search, reason, rewardSnapshot } =
+    await openMonthlyFilterFixture(
+      page,
+      Array.from(
+        { length: 107 },
+        (_, i) => `2027-01-06,,MARKET ${i + 1},${i + 1},CNY,debit,standard,0012`,
+      ),
+    );
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 136 笔');
+  await search.fill('market');
+  await reason.selectOption('channel');
+  const sort = dialog.getByRole('combobox', { name: '排序' });
+  await sort.selectOption('amountDesc');
+  const pager = dialog.getByRole('navigation', { name: '每月未计入交易分页' });
+  const size = pager.getByLabel('每页笔数');
+  const jump = pager.getByLabel('跳到页码');
+  const check = async (limit, current) => {
+    const start = (current - 1) * limit + 1;
+    const end = Math.min(current * limit, 107);
+    await expect(size).toHaveValue(String(limit));
+    await expect(jump).toHaveValue(String(current));
+    await expect(pager).toContainText(`第 ${current} / ${Math.ceil(107 / limit)} 页`);
+    await expect(pager).toContainText(`第 ${start}–${end} 笔，共 107 笔`);
+    await expect(search).toHaveValue('market');
+    await expect(reason).toHaveValue('channel');
+    await expect(sort).toHaveValue('amountDesc');
+    await expect(rows.locator('strong')).toHaveText(
+      Array.from({ length: end - start + 1 }, (_, i) => `MARKET ${108 - start - i}`),
+    );
+  };
+  await check(25, 1);
+  await jump.fill('5');
+  await click('跳转');
+  await check(25, 5);
+  await size.selectOption('50');
+  await check(50, 1);
+  await jump.fill('3');
+  await jump.press('Enter');
+  await check(50, 3);
+  await size.selectOption('100');
+  await check(100, 1);
+  await jump.fill('3');
+  await click('跳转');
+  await expect(pager).toContainText('第 1–100 笔，共 107 笔');
+  await jump.fill('2');
+  await click('跳转');
+  await check(100, 2);
+  await expect(pager.getByRole('button', { name: '下一页' })).toBeDisabled();
+  await dialog.screenshot({ path: testInfo.outputPath('pulse-exclusion-pages.png') });
+  await click('合资格 26 笔');
+  await expect(pager).toHaveCount(0);
+  await expect(rows).toContainText('CAFE PAY 26');
+  await expect(dialog).toContainText('第 26–26 笔，共 26 笔');
+  await click('未计入 136 笔');
+  await check(100, 2);
+  await search.fill('market 1');
+  await expect(pager).toContainText('第 1–19 笔，共 19 笔');
+  await expect(jump).toHaveCount(0);
+  await expect(size).toHaveValue('100');
+  await search.fill('market');
+  await check(100, 1);
+  await click('下一页');
+  await size.selectOption('25');
+  await check(25, 1);
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });

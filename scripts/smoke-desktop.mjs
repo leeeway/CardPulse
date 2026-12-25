@@ -475,6 +475,22 @@ try {
     await detailButton('重置筛选').click();
     await expect(sort()).toHaveValue('amountDesc');
     await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 26');
+    const exclusions = dialog().getByRole('navigation', { name: '每月未计入交易分页' });
+    const size = exclusions.getByLabel('每页笔数');
+    await dialog().getByRole('searchbox').fill('shop');
+    await exclusions.getByLabel('跳到页码').fill('2');
+    await detailButton('跳转').click();
+    await expect(exclusions).toContainText('第 26–26 笔，共 26 笔');
+    await expect(dialog().locator('tbody strong')).toHaveText('SHOP 1');
+    for (const limit of ['50', '100', '25']) {
+      await size.selectOption(limit);
+      await expect(size).toHaveValue(limit);
+      await expect(exclusions).toContainText(limit === '25'
+        ? '第 1–25 笔，共 26 笔'
+        : '第 1–26 笔，共 26 笔');
+      await expect(dialog().getByRole('searchbox')).toHaveValue('shop');
+      await expect(sort()).toHaveValue('amountDesc');
+    }
     await detailButton('合资格 26 笔').click();
     await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
     await detailButton('关闭').click();
