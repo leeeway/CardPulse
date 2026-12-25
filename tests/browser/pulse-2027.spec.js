@@ -858,3 +858,61 @@ test('Pulse exclusion page sizes and direct jumps keep filters, sort and qualify
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Pulse shares exclusion page size across months without carrying over pages or filters', async ({
+  page,
+}) => {
+  const { months, dialog, click, rows, search, rewardSnapshot } =
+    await openMonthlyFilterFixture(
+      page,
+      Array.from({ length: 107 }, (_, i) =>
+        `2027-01-06,,MARKET ${i + 1},${i + 1},CNY,debit,standard,0012`,
+      ),
+    );
+  const before = await rewardSnapshot();
+  const open = (index) =>
+    months.nth(index).getByRole('button', { name: /未计入/ }).click();
+  const pager = dialog.getByRole('navigation', { name: '每月未计入交易分页' });
+  const size = pager.getByLabel('每页笔数');
+  const sort = dialog.getByRole('combobox', { name: '排序' });
+  const first = async (limit, total) => {
+    const end = Math.min(limit, total);
+    await expect(size).toHaveValue(String(limit));
+    await expect(sort).toHaveValue('amountDesc');
+    await expect(pager).toContainText(`第 1 / ${Math.ceil(total / limit)} 页`);
+    await expect(pager).toContainText(`第 1–${end} 笔，共 ${total} 笔`);
+    await expect(rows).toHaveCount(end);
+    if (total > limit) await expect(pager.getByLabel('跳到页码')).toHaveValue('1');
+  };
+
+  await click('下一页');
+  await click('未计入 136 笔');
+  await sort.selectOption('amountDesc');
+  await size.selectOption('50');
+  await click('下一页');
+  await search.fill('market');
+  await first(50, 107);
+  await click('下一页');
+  await click('重置筛选');
+  await first(50, 136);
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 136 笔');
+  await search.fill('market');
+  await click('下一页');
+  await click('关闭');
+  await open(0);
+  await first(50, 136);
+  await expect(search).toHaveValue('');
+  await size.selectOption('100');
+  await click('下一页');
+  await page.keyboard.press('Escape');
+  await open(1);
+  await first(100, 1);
+  await size.selectOption('25');
+  await click('关闭');
+  await open(0);
+  await first(25, 136);
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

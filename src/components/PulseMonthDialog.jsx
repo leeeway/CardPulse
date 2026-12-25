@@ -161,6 +161,8 @@ function thresholdLabel({ wasMet, met }) {
 export default function PulseMonthDialog({
   period,
   initialExcluded,
+  excludedPageSize,
+  onExcludedPageSizeChange,
   sort,
   onSortChange,
   onClose,
@@ -174,7 +176,6 @@ export default function PulseMonthDialog({
     () => filterMonthlyExclusions(period.excludedEntries, { ...filters, sort }),
     [period.excludedEntries, filters, sort],
   );
-  const [excludedPageSize, setExcludedPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [pageByView, setPageByView] = useState({
     entries: 0,
     excludedEntries: 0,
@@ -211,7 +212,7 @@ export default function PulseMonthDialog({
   };
 
   const changeExcludedPageSize = (size) => {
-    setExcludedPageSize(size);
+    onExcludedPageSizeChange(size);
     changePage(0);
   };
 

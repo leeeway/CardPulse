@@ -4,6 +4,7 @@ import {
   PULSE_REASONS,
   fromScaledBigInt,
 } from '../core/rewards.js';
+import { TRANSACTION_PAGE_SIZES } from '../core/preferences.js';
 import TransactionExplanations from './TransactionExplanations.jsx';
 import PulseMonthDialog from './PulseMonthDialog.jsx';
 
@@ -245,6 +246,7 @@ function MonthlyRow({ period, open, t }) {
 
 function MonthlyBreakdown({ pulse, exclusionSort, onExclusionSortChange, t }) {
   const [detail, setDetail] = useState(null);
+  const [excludedPageSize, setExcludedPageSize] = useState(TRANSACTION_PAGE_SIZES[0]);
   const selected = pulse.periods.find(
     (period) => period.label === detail?.label,
   );
@@ -286,6 +288,8 @@ function MonthlyBreakdown({ pulse, exclusionSort, onExclusionSortChange, t }) {
             key={selected.label}
             period={selected}
             initialExcluded={detail.excluded}
+            excludedPageSize={excludedPageSize}
+            onExcludedPageSizeChange={setExcludedPageSize}
             sort={exclusionSort}
             onSortChange={onExclusionSortChange}
             onClose={() => setDetail(null)}

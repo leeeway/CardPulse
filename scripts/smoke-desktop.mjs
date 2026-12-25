@@ -493,6 +493,14 @@ try {
     }
     await detailButton('合资格 26 笔').click();
     await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
+    await detailButton('未计入 26 笔').click();
+    await size.selectOption('50');
+    await detailButton('关闭').click();
+    await button('查看 2027-01 未计入特别奖赏的交易，共 26 笔').click();
+    await expect(size).toHaveValue('50');
+    await expect(exclusions).toContainText('第 1–26 笔，共 26 笔');
+    await expect(sort()).toHaveValue('amountDesc');
+    await expect(dialog().getByRole('searchbox')).toHaveValue('');
     await detailButton('关闭').click();
     assert.deepEqual(await rewards(), originalRewards);
     assert.deepEqual(await vaultBytes(), saved);
