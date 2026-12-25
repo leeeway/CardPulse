@@ -11,6 +11,7 @@ it('语言及配色可恢复，无效或禁用存储使用安全默认值', () =
     theme: 'light',
     backupReminderDays: 7,
     idleLockMinutes: 0,
+    pulseExclusionPageSize: 25,
     macPulsePageSize: 25,
     recoveryBatchPageSize: 25,
     pulseExclusionSort: 'original',
@@ -47,6 +48,7 @@ it('语言及配色可恢复，无效或禁用存储使用安全默认值', () =
     theme: 'jade',
     backupReminderDays: 7,
     idleLockMinutes: 0,
+    pulseExclusionPageSize: 25,
     macPulsePageSize: 25,
     recoveryBatchPageSize: 25,
     pulseExclusionSort: 'original',
@@ -160,5 +162,32 @@ it('Pulse 未计入交易只记住有效排序，独立于批次排序，不保�
     }, storage);
     assert.deepEqual(JSON.parse(saved), current);
     assert.equal(readPreferences(storage).recoveryBatchSort, 'amountAsc');
+  }
+});
+it('Pulse 未计入交易每页笔数独立保存，旧配置和无效值回退到 25 笔', () => {
+  let saved;
+  const storage = {
+    getItem: () => saved,
+    setItem: (_key, raw) => (saved = raw),
+  };
+  for (const size of [25, 50, 100, undefined, null, 0, 75, '50', [100]]) {
+    const expected = [25, 50, 100].includes(size) ? size : 25;
+    saved = JSON.stringify({
+      pulseExclusionPageSize: size,
+      pulseExclusionSort: 'amountDesc',
+      macPulsePageSize: 50,
+      recoveryBatchPageSize: 100,
+    });
+    const previous = readPreferences(storage);
+    assert.equal(previous.pulseExclusionPageSize, expected);
+    savePreferences({
+      ...previous, pulseExclusionPageSize: size, page: 2, query: 'private',
+    }, storage);
+    assert.deepEqual(JSON.parse(saved), previous);
+    const restored = readPreferences(storage);
+    assert.equal(restored.pulseExclusionPageSize, expected);
+    assert.equal(restored.pulseExclusionSort, 'amountDesc');
+    assert.equal(restored.macPulsePageSize, 50);
+    assert.equal(restored.recoveryBatchPageSize, 100);
   }
 });

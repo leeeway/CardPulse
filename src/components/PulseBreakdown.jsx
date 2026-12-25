@@ -4,12 +4,12 @@ import {
   PULSE_REASONS,
   fromScaledBigInt,
 } from '../core/rewards.js';
-import { TRANSACTION_PAGE_SIZES } from '../core/preferences.js';
 import TransactionExplanations from './TransactionExplanations.jsx';
 import PulseMonthDialog from './PulseMonthDialog.jsx';
 
 export default function PulseBreakdown({
-  result, transactions, rate, exclusionSort, onExclusionSortChange, t,
+  result, transactions, rate, t,
+  excludedPageSize, onExcludedPageSizeChange, exclusionSort, onExclusionSortChange,
 }) {
   const getEntries = useCallback(
     () =>
@@ -144,6 +144,8 @@ export default function PulseBreakdown({
         {result.pulse.active && (
           <MonthlyBreakdown
             pulse={result.pulse}
+            excludedPageSize={excludedPageSize}
+            onExcludedPageSizeChange={onExcludedPageSizeChange}
             exclusionSort={exclusionSort}
             onExclusionSortChange={onExclusionSortChange}
             t={t}
@@ -244,9 +246,10 @@ function MonthlyRow({ period, open, t }) {
   );
 }
 
-function MonthlyBreakdown({ pulse, exclusionSort, onExclusionSortChange, t }) {
+function MonthlyBreakdown({
+  pulse, t, excludedPageSize, onExcludedPageSizeChange, exclusionSort, onExclusionSortChange,
+}) {
   const [detail, setDetail] = useState(null);
-  const [excludedPageSize, setExcludedPageSize] = useState(TRANSACTION_PAGE_SIZES[0]);
   const selected = pulse.periods.find(
     (period) => period.label === detail?.label,
   );
@@ -289,7 +292,7 @@ function MonthlyBreakdown({ pulse, exclusionSort, onExclusionSortChange, t }) {
             period={selected}
             initialExcluded={detail.excluded}
             excludedPageSize={excludedPageSize}
-            onExcludedPageSizeChange={setExcludedPageSize}
+            onExcludedPageSizeChange={onExcludedPageSizeChange}
             sort={exclusionSort}
             onSortChange={onExclusionSortChange}
             onClose={() => setDetail(null)}

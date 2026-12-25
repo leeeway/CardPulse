@@ -414,10 +414,12 @@ try {
       'PASS: Mac Pulse page size survives an app restart, and reopening or filtering starts at page one with the updated range.',
     );
 
-    const transactions2027 = Array.from({ length: 26 }, (_, i) => [
-      `2027-01-02,PAY ${i + 1},120,CNY,debit,applePay`,
-      `2027-01-03,SHOP ${i + 1},${i + 1},CNY,debit,standard`,
-    ]).flat();
+    const transactions2027 = [
+      ...Array.from({ length: 26 }, (_, i) =>
+        `2027-01-02,PAY ${i + 1},120,CNY,debit,applePay`),
+      ...Array.from({ length: 107 }, (_, i) =>
+        `2027-01-03,SHOP ${i + 1},${i + 1},CNY,debit,standard`),
+    ];
     await page.locator('input[accept=".pdf,.csv"]').setInputFiles({
       name: 'pulse-month-sort.csv',
       mimeType: 'text/csv',
@@ -440,71 +442,69 @@ try {
     const rewards = () => page.locator('.pulse-section .reward-card-value, .pulse-months td').allTextContents();
     const openMonth = async () => {
       await page.getByText('Pulse 计算明细', { exact: true }).click();
-      await button('查看 2027-01 未计入特别奖赏的交易，共 26 笔').click();
+      await button('查看 2027-01 未计入特别奖赏的交易，共 107 笔').click();
     };
     const sort = () => dialog().getByRole('combobox', { name: '排序' });
     const detailButton = (name) => dialog().getByRole('button', { name, exact: true });
     const next = () => detailButton('下一页').click();
     await openMonth();
     const originalRewards = await rewards();
-    await sort().selectOption('amountDesc');
-    await dialog().getByRole('searchbox').fill('shop');
-    await next();
-    await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
-    await application.close();
-    application = null;
-    assert.deepEqual(await vaultBytes(), saved);
-    application = await launch();
-    page = await application.firstWindow();
-    await button('解锁本地库').click();
-    await page.getByLabel('主密码', { exact: true }).fill(vaultPassword);
-    await button('解锁数据').click();
-    await expect(dialog()).toBeHidden();
-    await choose2027();
-    await openMonth();
-    await expect(sort()).toHaveValue('amountDesc');
-    await expect(dialog()).toContainText('第 1–25 笔，共 26 笔');
-    await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 26');
-    await expect(dialog().getByRole('searchbox')).toHaveValue('');
-    await detailButton('合资格 26 笔').click();
-    await next();
-    await detailButton('未计入 26 笔').click();
-    await dialog().getByRole('searchbox').fill('shop 1');
-    await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 19');
-    await expect(sort()).toHaveValue('amountDesc');
-    await detailButton('重置筛选').click();
-    await expect(sort()).toHaveValue('amountDesc');
-    await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 26');
-    const exclusions = dialog().getByRole('navigation', { name: '每月未计入交易分页' });
-    const size = exclusions.getByLabel('每页笔数');
-    await dialog().getByRole('searchbox').fill('shop');
-    await exclusions.getByLabel('跳到页码').fill('2');
-    await detailButton('跳转').click();
-    await expect(exclusions).toContainText('第 26–26 笔，共 26 笔');
-    await expect(dialog().locator('tbody strong')).toHaveText('SHOP 1');
-    for (const limit of ['50', '100', '25']) {
-      await size.selectOption(limit);
-      await expect(size).toHaveValue(limit);
-      await expect(exclusions).toContainText(limit === '25'
-        ? '第 1–25 笔，共 26 笔'
-        : '第 1–26 笔，共 26 笔');
-      await expect(dialog().getByRole('searchbox')).toHaveValue('shop');
+    const exclusions = () => dialog().getByRole('navigation', { name: '每月未计入交易分页' });
+    const size = () => exclusions().getByLabel('每页笔数');
+    const search = () => dialog().getByRole('searchbox');
+    const checkPage = async (limit, current, count) => {
+      const start = (current - 1) * limit + 1;
+      const end = Math.min(current * limit, count);
+      await expect(size()).toHaveValue(String(limit));
       await expect(sort()).toHaveValue('amountDesc');
+      await expect(exclusions()).toContainText(`第 ${current} / ${Math.ceil(count / limit)} 页`);
+      await expect(exclusions()).toContainText(`第 ${start}–${end} 笔，共 ${count} 笔`);
+      await expect(dialog().locator('tbody tr')).toHaveCount(end - start + 1);
+      if (count > limit) {
+        await expect(exclusions().getByLabel('跳到页码')).toHaveValue(String(current));
+      }
+    };
+    await sort().selectOption('amountDesc');
+    for (const limit of [100, 50, 25]) {
+      await size().selectOption(String(limit));
+      await search().fill('shop');
+      await checkPage(limit, 1, 107);
+      await exclusions().getByLabel('跳到页码').fill('2');
+      await detailButton('跳转').click();
+      await checkPage(limit, 2, 107);
+      await application.close();
+      application = null;
+      assert.deepEqual(await vaultBytes(), saved);
+      application = await launch();
+      page = await application.firstWindow();
+      await button('解锁本地库').click();
+      await page.getByLabel('主密码', { exact: true }).fill(vaultPassword);
+      await button('解锁数据').click();
+      await expect(dialog()).toBeHidden();
+      await choose2027();
+      await openMonth();
+      await checkPage(limit, 1, 107);
+      await expect(search()).toHaveValue('');
+      await expect(dialog().locator('tbody strong').first()).toHaveText('SHOP 107');
+      await detailButton('合资格 26 笔').click();
+      await next();
+      await detailButton('未计入 107 笔').click();
+      await next();
+      await search().fill('shop 1');
+      await checkPage(limit, 1, 19);
+      await expect(dialog().locator('tbody strong').last()).toHaveText('SHOP 1');
+      await detailButton('重置筛选').click();
+      await checkPage(limit, 1, 107);
+      await detailButton('合资格 26 笔').click();
+      await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
+      await detailButton('关闭').click();
+      await button('查看 2027-01 未计入特别奖赏的交易，共 107 笔').click();
+      await checkPage(limit, 1, 107);
+      assert.deepEqual(await rewards(), originalRewards);
+      assert.deepEqual(await vaultBytes(), saved);
+      console.log(`PASS: Pulse exclusions retain size ${limit} and sort after restart, unlock and filtering. Eligible page, rewards and vault unchanged.`);
     }
-    await detailButton('合资格 26 笔').click();
-    await expect(dialog()).toContainText('第 26–26 笔，共 26 笔');
-    await detailButton('未计入 26 笔').click();
-    await size.selectOption('50');
     await detailButton('关闭').click();
-    await button('查看 2027-01 未计入特别奖赏的交易，共 26 笔').click();
-    await expect(size).toHaveValue('50');
-    await expect(exclusions).toContainText('第 1–26 笔，共 26 笔');
-    await expect(sort()).toHaveValue('amountDesc');
-    await expect(dialog().getByRole('searchbox')).toHaveValue('');
-    await detailButton('关闭').click();
-    assert.deepEqual(await rewards(), originalRewards);
-    assert.deepEqual(await vaultBytes(), saved);
-    console.log('PASS: Pulse exclusion sort survives quit, unlock and filter changes. Page one restored, eligible page, rewards and vault unchanged.');
   }
   console.log(
     'PASS: Electron secure origin, isolated renderer, packaged PDF worker, offline startup/import, encrypted PDF password retry and import preview, native encrypted file, manual FX persistence, backup/export/restore, native backup confirmation and cancellation, password changes and old backup compatibility, Pulse calculation explanations, transaction review history, statement deletion, reload, full application restart, idle lock/unlock, and campaign rule imports.',

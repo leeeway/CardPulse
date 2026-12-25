@@ -24,6 +24,7 @@ export function readPreferences(
     theme: 'navy',
     backupReminderDays: 7,
     idleLockMinutes: 0,
+    pulseExclusionPageSize: TRANSACTION_PAGE_SIZES[0],
     macPulsePageSize: TRANSACTION_PAGE_SIZES[0],
     recoveryBatchPageSize: TRANSACTION_PAGE_SIZES[0],
     pulseExclusionSort: TRANSACTION_SORT.ORIGINAL,
@@ -41,6 +42,7 @@ export function readPreferences(
       idleLockMinutes: IDLE_LOCK_MINUTES.includes(value?.idleLockMinutes)
         ? value.idleLockMinutes
         : defaults.idleLockMinutes,
+      pulseExclusionPageSize: normalizeTransactionPageSize(value?.pulseExclusionPageSize),
       macPulsePageSize: normalizeTransactionPageSize(value?.macPulsePageSize),
       recoveryBatchPageSize: normalizeTransactionPageSize(value?.recoveryBatchPageSize),
       pulseExclusionSort: normalizeTransactionSort(value?.pulseExclusionSort),
@@ -66,6 +68,7 @@ export function savePreferences(preferences, storage) {
         idleLockMinutes: IDLE_LOCK_MINUTES.includes(preferences.idleLockMinutes)
           ? preferences.idleLockMinutes
           : 0,
+        pulseExclusionPageSize: normalizeTransactionPageSize(preferences.pulseExclusionPageSize),
         macPulsePageSize: normalizeTransactionPageSize(preferences.macPulsePageSize),
         recoveryBatchPageSize: normalizeTransactionPageSize(preferences.recoveryBatchPageSize),
         pulseExclusionSort: normalizeTransactionSort(preferences.pulseExclusionSort),

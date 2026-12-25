@@ -1691,6 +1691,10 @@ export default function App() {
             />}
           </div>
           <PulseBreakdown
+            excludedPageSize={preferences.pulseExclusionPageSize}
+            onExcludedPageSizeChange={(size) =>
+              setPreferences((previous) => ({ ...previous, pulseExclusionPageSize: size }))
+            }
             exclusionSort={preferences.pulseExclusionSort}
             onExclusionSortChange={(sort) =>
               setPreferences((previous) => ({ ...previous, pulseExclusionSort: sort }))
