@@ -1,3 +1,4 @@
+import { download } from './download.js';
 import React, {
   useState,
   useEffect,
@@ -110,15 +111,6 @@ const emptyFilters = () => ({
   to: '',
   statementId: '',
 });
-function download(content, fileName, type) {
-  const url = URL.createObjectURL(new Blob([content], { type }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 export default function App() {
   const today = useHongKongDate();
   const backupReminder = useBackupReminder();

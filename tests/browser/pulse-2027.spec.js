@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 import { makeTextPdf } from './fixtures.js';
 import { confirmStatementImport } from './import-preview.js';
@@ -913,6 +914,46 @@ test('Pulse shares exclusion page size across months without carrying over pages
   await click('关闭');
   await open(0);
   await first(25, 136);
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Monthly exclusion CSV follows filtered sort across pages without moving either list', async ({
+  page,
+}) => {
+  const { dialog, click, search, rows, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+    '2027-01-08,,CAFE RETURN,123.45,HKD,credit,baseOnly,3333',
+  ]);
+  const before = await rewardSnapshot();
+  const exportCsv = dialog.getByRole('button', { name: '导出未计入交易 CSV' });
+  await expect(exportCsv).toHaveCount(0);
+  await click('下一页');
+  await click('未计入 30 笔');
+  await search.fill('cafe');
+  await dialog.getByLabel('排序').selectOption('amountAsc');
+  await click('下一页');
+  const pending = page.waitForEvent('download');
+  await exportCsv.click();
+  const file = await pending;
+  expect(file.suggestedFilename()).toBe('CardPulse_Pulse_2027-01_excluded.csv');
+  const lines = (await readFile(await file.path(), 'utf8')).split('\r\n');
+  expect(lines).toHaveLength(29);
+  expect(lines[0]).toContain('"原币金额","收支方向","未计入原因"');
+  expect(lines[1]).toContain('"2027-01-08","按记账日期","2027-01-08","3333","CAFE RETURN"');
+  expect(lines[1]).toContain('"HKD","-123.45","退款","港币交易未标记为合资格澳门币消费"');
+  expect(lines[2]).toContain('"2027-01-31","按交易日期","2027-02-15","1234","Cafe Late"');
+  expect(lines[2]).toContain('交易后第 15 天入账，超过 14 天期限');
+  for (let i = 1; i <= 26; i++) expect(lines[i + 2]).toContain(`"CAFE ${i}"`);
+  await expect(dialog).toContainText('第 26–28 笔，共 28 笔');
+  await expect(search).toHaveValue('cafe');
+  await search.fill('no matches');
+  await expect(exportCsv).toBeDisabled();
+  await click('重置筛选');
+  await dialog.getByLabel('最低金额').fill('20');
+  await dialog.getByLabel('最高金额').fill('10');
+  await expect(exportCsv).toBeDisabled();
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });

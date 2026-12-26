@@ -1702,6 +1702,15 @@ footer a {
 .pulse-month-dialog :is(.modal-header, p, .transaction-pagination) {
   margin: 0;
 }
+.pulse-exclusion-export {
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .pulse-exclusion-export span {
+    display: none;
+  }
+}
 .pulse-exclusion-filters {
   display: grid;
   grid-template-columns: minmax(200px, 2fr) minmax(0, 3fr) 100px;

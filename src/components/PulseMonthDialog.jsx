@@ -1,4 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Download } from 'lucide-react';
+import { download } from '../download.js';
+import { exportMonthlyExclusionsCsv } from '../core/monthly-exclusions-csv.js';
 import {
   cardSuffix,
   filterMonthlyExclusions,
@@ -230,6 +233,25 @@ export default function PulseMonthDialog({
         <h2 id="pulse-month-title">
           {period.label} · {t(excluded ? '未计入特别奖赏' : '合资格交易')}
         </h2>
+        {excluded && (
+          <button
+            type="button"
+            className="btn btn-secondary pulse-exclusion-export"
+            aria-label={t('导出未计入交易 CSV')}
+            title={t('按当前排序导出全部匹配交易（明文 CSV）')}
+            disabled={!count}
+            onClick={() =>
+              download(
+                exportMonthlyExclusionsCsv(entries, t),
+                `CardPulse_Pulse_${period.label}_excluded.csv`,
+                'text/csv;charset=utf-8;',
+              )
+            }
+          >
+            <Download size={14} aria-hidden="true" />
+            <span>{t('导出 CSV')}</span>
+          </button>
+        )}
         <button type="button" className="btn btn-ghost" onClick={close}>
           {t('关闭')}
         </button>
