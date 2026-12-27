@@ -5,6 +5,7 @@ import { exportMonthlyExclusionsCsv } from '../core/monthly-exclusions-csv.js';
 import {
   cardSuffix,
   filterMonthlyExclusions,
+  summarizeMonthlyExclusions,
 } from '../core/explanation-filters.js';
 import { TRANSACTION_PAGE_SIZES, TRANSACTION_SORT } from '../core/preferences.js';
 import { channelText } from '../core/i18n.js';
@@ -156,6 +157,28 @@ function ExclusionFilters({ filters, results, onChange, t }) {
   );
 }
 
+function ExclusionTotals({ entries, t }) {
+  const totals = useMemo(() => summarizeMonthlyExclusions(entries), [entries]);
+  if (!totals.length) return null;
+  return (
+    <section
+      className="pulse-exclusion-totals"
+      aria-label={t('全部匹配交易金额汇总')}
+      aria-live="polite"
+      aria-atomic="true"
+    >
+      {totals.map(({ currency, spend, refunds, net }) => (
+        <div key={currency}>
+          <strong>{currency}</strong>
+          <span>{t('消费')} {money(spend)}</span>
+          <span>{t('退款')} {money(refunds)}</span>
+          <strong>{t('净额')} {money(net)}</strong>
+        </div>
+      ))}
+    </section>
+  );
+}
+
 function thresholdLabel({ wasMet, met }) {
   if (met) return wasMet ? '已达标' : '本笔达标';
   return wasMet ? '退款后未达标' : '未达标';
@@ -293,7 +316,7 @@ export default function PulseMonthDialog({
           />
           <div className="pulse-exclusion-results">
             <p className="small muted" aria-live="polite">
-              {t('匹配 {count} 笔，共 {total} 笔。其他奖赏单独计算。', {
+              {t('匹配 {count} 笔，共 {total} 笔。汇总不含还款和费用。', {
                 count,
                 total: excludedCount,
               })}
@@ -315,6 +338,7 @@ export default function PulseMonthDialog({
               </select>
             </label>
           </div>
+          <ExclusionTotals entries={results.rows} t={t} />
         </>
       ) : (
         <>

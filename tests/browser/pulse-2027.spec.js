@@ -308,6 +308,8 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await expect(rows.first()).toContainText('交易早於登記日 2027-01-02');
   await expect(dialog.getByRole('button', { name: '下一頁' })).toBeInViewport({ ratio: 1 });
   await expect(dialog.getByLabel('跳到頁碼')).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole('region', { name: '所有符合條件的交易金額彙總' }))
+    .toContainText('HKD消費 0.00退款 -12.34淨額 -12.34');
   expect(
     await dialog
       .locator('.pulse-month-scroll')
@@ -954,6 +956,52 @@ test('Monthly exclusion CSV follows filtered sort across pages without moving ei
   await expect(exportCsv).toBeDisabled();
   await click('合资格 26 笔');
   await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Monthly exclusion totals use every filtered row per currency and preserve eligible rewards', async ({
+  page,
+}, testInfo) => {
+  const { dialog, click, rows, search, reason, rewardSnapshot } =
+    await openMonthlyFilterFixture(page, [
+      '2027-01-07,,CAFE RETURN,10.01,CNY,credit,baseOnly,0012',
+      '2027-01-08,,CAFE HK,20.00,HKD,debit,standard,3333',
+      '2027-01-09,,CAFE HK RETURN,123.45,HKD,credit,baseOnly,3333',
+    ]);
+  const before = await rewardSnapshot();
+  const summary = dialog.getByRole('region', { name: '全部匹配交易金额汇总' });
+  const totals = summary.locator('div');
+  const cny = 'CNY消费 1349.00退款 -10.01净额 1338.99';
+  const hkd = 'HKD消费 20.00退款 -123.45净额 -103.45';
+  await click('下一页');
+  await click('未计入 32 笔');
+  await expect(totals).toHaveText([cny, hkd]);
+  await click('下一页');
+  await expect(rows).toHaveCount(7);
+  await expect(totals).toHaveText([cny, hkd]);
+  await dialog.getByLabel('排序').selectOption('amountAsc');
+  await expect(totals).toHaveText([cny, hkd]);
+  await dialog.screenshot({ path: testInfo.outputPath('pulse-exclusion-totals.png') });
+  await dialog.getByLabel('每页笔数').selectOption('100');
+  await expect(totals).toHaveText([cny, hkd]);
+  await search.fill('cafe');
+  await expect(totals).toHaveText(['CNY消费 1312.00退款 -10.01净额 1301.99', hkd]);
+  await reason.selectOption('channel');
+  await expect(totals).toHaveText(['CNY消费 1300.00退款 -10.01净额 1289.99']);
+  await reason.selectOption('all');
+  await dialog.getByRole('combobox', { name: '币种' }).selectOption('HKD');
+  await expect(totals).toHaveText([hkd]);
+  await dialog.getByLabel('最低金额').fill('123.45');
+  await expect(totals).toHaveText(['HKD消费 0.00退款 -123.45净额 -123.45']);
+  await dialog.getByLabel('最高金额').fill('10');
+  await expect(summary).toHaveCount(0);
+  await click('重置筛选');
+  await expect(totals).toHaveText([cny, hkd]);
+  await click('合资格 26 笔');
+  await expect(summary).toHaveCount(0);
+  await expect(rows).toContainText('CAFE PAY 26');
+  await expect(dialog).toContainText('净奖赏 3.12');
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });

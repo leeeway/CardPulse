@@ -456,6 +456,9 @@ try {
       const start = (current - 1) * limit + 1;
       const end = Math.min(current * limit, count);
       await expect(size()).toHaveValue(String(limit));
+      const total = count === 107 ? '5778.00' : '974.00';
+      await expect(dialog().getByRole('region', { name: '全部匹配交易金额汇总' }))
+        .toHaveText(`CNY消费 ${total}退款 0.00净额 ${total}`);
       await expect(sort()).toHaveValue('amountDesc');
       await expect(exclusions()).toContainText(`第 ${current} / ${Math.ceil(count / limit)} 页`);
       await expect(exclusions()).toContainText(`第 ${start}–${end} 笔，共 ${count} 笔`);

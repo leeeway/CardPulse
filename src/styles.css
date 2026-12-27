@@ -1750,6 +1750,58 @@ footer a {
   padding: 4px 8px;
   font-size: 12px;
 }
+.pulse-exclusion-totals {
+  flex: none;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+.pulse-exclusion-totals > div {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 2px 0;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.pulse-exclusion-totals strong:first-child {
+  color: var(--accent);
+}
+@media (max-height: 750px) {
+  .pulse-month-dialog[open]:has(.pulse-exclusion-results) {
+    gap: 5px;
+    padding-block: 10px;
+  }
+  .pulse-month-dialog .pulse-exclusion-filters :is(input, select, button) {
+    height: 30px;
+    padding-block: 3px;
+  }
+}
+@media (max-width: 600px) {
+  .pulse-month-dialog[open]:has(.pulse-exclusion-results) {
+    gap: 4px;
+  }
+  .pulse-month-dialog .pulse-exclusion-filters {
+    row-gap: 4px;
+  }
+  .pulse-month-dialog .pulse-exclusion-filters .field {
+    gap: 2px;
+    font-size: 12px;
+  }
+  .pulse-month-dialog .pulse-exclusion-results p,
+  .pulse-month-dialog .pulse-exclusion-amounts + p {
+    font-size: 11px;
+    line-height: 1.3;
+  }
+  .pulse-exclusion-totals {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .pulse-exclusion-totals > div {
+    gap: 3px;
+  }
+}
 .pulse-exclusion-empty {
   padding: 28px 10px;
   text-align: center;

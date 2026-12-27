@@ -1,3 +1,4 @@
+import { categoryForTransaction } from './review.js';
 import {
   currencyAmountMatcher,
   parseAmountBound,
@@ -108,4 +109,22 @@ export function filterMonthlyExclusions(
     dateError,
     amountError,
   };
+}
+
+// Monthly entries already carry signed, fixed-point amounts in the original currency.
+export function summarizeMonthlyExclusions(entries) {
+  const totals = new Map();
+  for (const { transaction, amount } of entries) {
+    const { currency } = transaction;
+    if (!totals.has(currency)) {
+      totals.set(currency, { currency, spend: 0n, refunds: 0n, net: 0n });
+    }
+    const row = totals.get(currency);
+    const category = categoryForTransaction(transaction);
+    if (category === 'spend') row.spend += amount;
+    else if (category === 'credit') row.refunds += amount;
+    else continue;
+    row.net += amount;
+  }
+  return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
 }

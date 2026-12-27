@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   filterExplanations,
   filterMonthlyExclusions,
+  summarizeMonthlyExclusions,
 } from '../src/core/explanation-filters.js';
 const entries = [
   { included: true, reason: 'spend', transaction: { description: 'SHOP ONE' } },
@@ -268,4 +269,29 @@ it('sorts filtered exclusions by effective date or signed original amount withou
   assert.deepEqual(names('amountAsc'), ['Cafe refund', 'Cafe C', 'Cafe A', 'Cafe B']);
   assert.deepEqual(names('amountDesc'), ['Cafe A', 'Cafe B', 'Cafe C', 'Cafe refund']);
   assert.deepEqual(names('original'), ['Cafe A', 'Cafe refund', 'Cafe B', 'Cafe C']);
+});
+
+it('sums signed original amounts per currency and ignores fees and repayments', () => {
+  const entry = (currency, amount, category) => ({
+    amount,
+    transaction: { currency, category, direction: amount < 0n ? 'credit' : 'debit' },
+  });
+  const rows = [
+    entry('HKD', -12345000n, 'credit'),
+    entry('CNY', 1000n),
+    entry('CNY', 2000n, 'spend'),
+    entry('CNY', -1000n),
+    entry('CNY', -10000000n, 'repayment'),
+    entry('HKD', 3000000n, 'fee'),
+  ];
+  const expected = [
+    { currency: 'CNY', spend: 3000n, refunds: -1000n, net: 2000n },
+    { currency: 'HKD', spend: 0n, refunds: -12345000n, net: -12345000n },
+  ];
+  assert.deepEqual(summarizeMonthlyExclusions(rows), expected);
+  assert.deepEqual(summarizeMonthlyExclusions([...rows].reverse()), expected);
+  assert.deepEqual(summarizeMonthlyExclusions([rows[4]]), [
+    { currency: 'CNY', spend: 0n, refunds: 0n, net: 0n },
+  ]);
+  assert.deepEqual(summarizeMonthlyExclusions([]), []);
 });
