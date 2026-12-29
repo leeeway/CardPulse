@@ -29,3 +29,21 @@ export function exportMonthlyExclusionsCsv(entries, t) {
   }
   return '\uFEFF' + lines.join('\r\n');
 }
+
+export function exportMonthlyExclusionTotalsCsv(month, totals, t) {
+  const headers = [
+    '月份', '币种', '匹配笔数', '消费笔数', '退款笔数', '还款笔数', '费用笔数',
+    '消费', '退款', '净额',
+  ];
+  const lines = [headers.map((header) => escapeCsvCell(t(header))).join(',')];
+  for (const { currency, counts, spend, refunds, net } of totals) {
+    const count = counts.spend + counts.credit + counts.repayment + counts.fee;
+    lines.push([
+      escapeCsvCell(month),
+      escapeCsvCell(currency),
+      ...[count, counts.spend, counts.credit, counts.repayment, counts.fee].map(escapeCsvCell),
+      ...[spend, refunds, net].map((value) => `"${fromScaledBigInt(value)}"`),
+    ].join(','));
+  }
+  return '\uFEFF' + lines.join('\r\n');
+}

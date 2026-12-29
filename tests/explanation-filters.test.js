@@ -285,13 +285,19 @@ it('sums signed original amounts per currency and ignores fees and repayments', 
     entry('HKD', 3000000n, 'fee'),
   ];
   const expected = [
-    { currency: 'CNY', spend: 3000n, refunds: -1000n, net: 2000n },
-    { currency: 'HKD', spend: 0n, refunds: -12345000n, net: -12345000n },
+    { currency: 'CNY', spend: 3000n, refunds: -1000n, net: 2000n,
+      counts: { spend: 2, credit: 1, repayment: 1, fee: 0 },
+    },
+    { currency: 'HKD', spend: 0n, refunds: -12345000n, net: -12345000n,
+      counts: { spend: 0, credit: 1, repayment: 0, fee: 1 },
+    },
   ];
   assert.deepEqual(summarizeMonthlyExclusions(rows), expected);
   assert.deepEqual(summarizeMonthlyExclusions([...rows].reverse()), expected);
   assert.deepEqual(summarizeMonthlyExclusions([rows[4]]), [
-    { currency: 'CNY', spend: 0n, refunds: 0n, net: 0n },
+    { currency: 'CNY', spend: 0n, refunds: 0n, net: 0n,
+      counts: { spend: 0, credit: 0, repayment: 1, fee: 0 },
+    },
   ]);
   assert.deepEqual(summarizeMonthlyExclusions([]), []);
 });

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Download } from 'lucide-react';
 import { download } from '../download.js';
-import { exportMonthlyExclusionsCsv } from '../core/monthly-exclusions-csv.js';
+import { exportMonthlyExclusionsCsv, exportMonthlyExclusionTotalsCsv } from '../core/monthly-exclusions-csv.js';
 import {
   cardSuffix,
   filterMonthlyExclusions,
@@ -157,8 +157,7 @@ function ExclusionFilters({ filters, results, onChange, t }) {
   );
 }
 
-function ExclusionTotals({ entries, t }) {
-  const totals = useMemo(() => summarizeMonthlyExclusions(entries), [entries]);
+function ExclusionTotals({ totals, t }) {
   if (!totals.length) return null;
   return (
     <section
@@ -201,6 +200,10 @@ export default function PulseMonthDialog({
   const results = useMemo(
     () => filterMonthlyExclusions(period.excludedEntries, { ...filters, sort }),
     [period.excludedEntries, filters, sort],
+  );
+  const totals = useMemo(
+    () => summarizeMonthlyExclusions(results.rows),
+    [results.rows],
   );
   const [pageByView, setPageByView] = useState({
     entries: 0,
@@ -257,23 +260,42 @@ export default function PulseMonthDialog({
           {period.label} · {t(excluded ? '未计入特别奖赏' : '合资格交易')}
         </h2>
         {excluded && (
-          <button
-            type="button"
-            className="btn btn-secondary pulse-exclusion-export"
-            aria-label={t('导出未计入交易 CSV')}
-            title={t('按当前排序导出全部匹配交易（明文 CSV）')}
-            disabled={!count}
-            onClick={() =>
-              download(
-                exportMonthlyExclusionsCsv(entries, t),
-                `CardPulse_Pulse_${period.label}_excluded.csv`,
-                'text/csv;charset=utf-8;',
-              )
-            }
-          >
-            <Download size={14} aria-hidden="true" />
-            <span>{t('导出 CSV')}</span>
-          </button>
+          <div className="pulse-exclusion-export">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-label={t('导出未计入交易 CSV')}
+              title={t('按当前排序导出全部匹配交易（明文 CSV）')}
+              disabled={!count}
+              onClick={() =>
+                download(
+                  exportMonthlyExclusionsCsv(entries, t),
+                  `CardPulse_Pulse_${period.label}_excluded.csv`,
+                  'text/csv;charset=utf-8;',
+                )
+              }
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>{t('明细 CSV')}</span>
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              aria-label={t('导出未计入交易汇总 CSV')}
+              title={t('按币种导出全部匹配交易的金额和笔数（明文 CSV）')}
+              disabled={!count}
+              onClick={() =>
+                download(
+                  exportMonthlyExclusionTotalsCsv(period.label, totals, t),
+                  `CardPulse_Pulse_${period.label}_excluded_summary.csv`,
+                  'text/csv;charset=utf-8;',
+                )
+              }
+            >
+              <Download size={14} aria-hidden="true" />
+              <span>{t('汇总 CSV')}</span>
+            </button>
+          </div>
         )}
         <button type="button" className="btn btn-ghost" onClick={close}>
           {t('关闭')}
@@ -338,7 +360,7 @@ export default function PulseMonthDialog({
               </select>
             </label>
           </div>
-          <ExclusionTotals entries={results.rows} t={t} />
+          <ExclusionTotals totals={totals} t={t} />
         </>
       ) : (
         <>

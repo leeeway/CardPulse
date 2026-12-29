@@ -1005,3 +1005,43 @@ test('Monthly exclusion totals use every filtered row per currency and preserve 
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Pulse summary CSV matches all filtered pages without changing either view', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+    '2027-01-08,,CAFE RETURN,123.45,HKD,credit,baseOnly,3333',
+  ]);
+  const before = await rewardSnapshot();
+  const summary = dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' });
+  const downloadSummary = async () => {
+    const pending = page.waitForEvent('download');
+    await summary.click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe('CardPulse_Pulse_2027-01_excluded_summary.csv');
+    return (await readFile(await file.path(), 'utf8')).split('\r\n');
+  };
+  await expect(summary).toHaveCount(0);
+  await click('下一页');
+  await click('未计入 30 笔');
+  await search.fill('cafe');
+  await dialog.getByLabel('排序').selectOption('amountAsc');
+  await click('下一页');
+  const lines = await downloadSummary();
+  expect(lines.slice(1)).toEqual([
+    '"2027-01","CNY","27","27","0","0","0","1312.00","0.00","1312.00"',
+    '"2027-01","HKD","1","0","1","0","0","0.00","-123.45","-123.45"',
+  ]);
+  await expect(dialog).toContainText('第 26–28 笔，共 28 笔');
+  await expect(search).toHaveValue('cafe');
+  await expect(dialog.getByLabel('排序')).toHaveValue('amountAsc');
+  await dialog.getByLabel('每页笔数').selectOption('50');
+  await dialog.getByLabel('排序').selectOption('dateDesc');
+  expect(await downloadSummary()).toEqual(lines);
+  await search.fill('no matches');
+  await expect(summary).toBeDisabled();
+  await click('重置筛选');
+  expect((await downloadSummary())[1]).toContain('"1349.00"');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

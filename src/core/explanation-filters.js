@@ -117,10 +117,15 @@ export function summarizeMonthlyExclusions(entries) {
   for (const { transaction, amount } of entries) {
     const { currency } = transaction;
     if (!totals.has(currency)) {
-      totals.set(currency, { currency, spend: 0n, refunds: 0n, net: 0n });
+      totals.set(currency, {
+        currency, spend: 0n, refunds: 0n, net: 0n,
+        counts: { spend: 0, credit: 0, repayment: 0, fee: 0 },
+      });
     }
     const row = totals.get(currency);
     const category = categoryForTransaction(transaction);
+    if (!Object.hasOwn(row.counts, category)) continue;
+    row.counts[category]++;
     if (category === 'spend') row.spend += amount;
     else if (category === 'credit') row.refunds += amount;
     else continue;

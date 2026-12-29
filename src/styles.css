@@ -1703,11 +1703,17 @@ footer a {
   margin: 0;
 }
 .pulse-exclusion-export {
+  display: flex;
+  gap: 6px;
   margin-left: auto;
   white-space: nowrap;
 }
-@media (max-width: 480px) {
-  .pulse-exclusion-export span {
+@media (max-width: 600px) {
+  .pulse-exclusion-export .btn {
+    padding: 6px;
+    font-size: 11px;
+  }
+  .pulse-exclusion-export svg {
     display: none;
   }
 }

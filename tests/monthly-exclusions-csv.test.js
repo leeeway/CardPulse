@@ -1,7 +1,8 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { translate } from '../src/core/i18n.js';
-import { exportMonthlyExclusionsCsv } from '../src/core/monthly-exclusions-csv.js';
+import { summarizeMonthlyExclusions } from '../src/core/explanation-filters.js';
+import { exportMonthlyExclusionTotalsCsv, exportMonthlyExclusionsCsv } from '../src/core/monthly-exclusions-csv.js';
 import { toScaledBigInt } from '../src/core/rewards.js';
 
 it('escapes merchant text and exports signed amounts and localized exclusion details', () => {
@@ -35,4 +36,18 @@ it('escapes merchant text and exports signed amounts and localized exclusion det
   assert.ok(refund.endsWith('"交易後第 15 天入賬，超過 14 天期限"'));
   assert.ok(payment.includes('"依入賬日期","2027-01-31","","PAYMENT"'));
   assert.ok(payment.endsWith('"-123.45","還款","還款不計入簽賬"'));
+});
+
+it('exports localized totals without merchant or card data and counts non-spend separately', () => {
+  const entry = (category, amount) => ({
+    transaction: { category, currency: 'HKD', description: 'PRIVATE', last4: '7777' },
+    amount,
+  });
+  const totals = summarizeMonthlyExclusions([
+    entry('spend', 100000n), entry('credit', -123000n),
+    entry('fee', 10000n), entry('repayment', -100000n),
+  ]);
+  const csv = exportMonthlyExclusionTotalsCsv('2027-02', totals, translate.bind(null, 'zh-TW'));
+  assert.equal(csv, '\uFEFF"月份","幣種","符合筆數","消費筆數","退款筆數","還款筆數","費用筆數","消費","退款","淨額"\r\n' +
+    '"2027-02","HKD","4","1","1","1","1","1.00","-1.23","-0.23"');
 });
