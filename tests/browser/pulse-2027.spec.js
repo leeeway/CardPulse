@@ -1154,6 +1154,14 @@ test('Pulse group drill-down isolates reason and currency and restores both page
     await page.keyboard.press('Escape');
     expect(await snapshot()).toEqual(original);
   }
+  // Exercise repeated Escape navigation without consuming the dialog's native close requests.
+  for (let i = 0; i < 3; i++) {
+    await group('非合资格支付渠道 · CNY').click();
+    await click('下一页');
+    await page.keyboard.press('Escape');
+    await expect(group('非合资格支付渠道 · CNY')).toBeFocused();
+    expect(await snapshot()).toEqual(original);
+  }
   await search.fill('cafe hk');
   await expect(group('已设为不计奖赏 · HKD')).toBeVisible();
   await expect(search).toBeFocused();

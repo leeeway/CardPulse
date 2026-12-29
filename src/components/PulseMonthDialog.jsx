@@ -305,6 +305,13 @@ export default function PulseMonthDialog({
       ref={dialog}
       className="modal-content review-dialog pulse-month-dialog"
       aria-labelledby="pulse-month-title"
+      onKeyDown={(event) => {
+        // Repeated native dialog cancel events can become non-cancelable in Chromium.
+        if (inGroup && event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          backToSummary();
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault();
         if (inGroup) backToSummary();
