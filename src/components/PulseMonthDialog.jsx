@@ -7,6 +7,7 @@ import {
   exclusionReasonLabel,
   summarizeMonthlyExclusionsByReason,
   exclusionCount,
+  filterExplanations,
   filterMonthlyExclusions,
   summarizeMonthlyExclusions,
 } from '../core/explanation-filters.js';
@@ -236,7 +237,7 @@ export default function PulseMonthDialog({
   const [group, setGroup] = useState(null);
   const [returnTo, setReturnTo] = useState(null);
   const openGroup = ({ reason, currency }) => {
-    setGroup({ reason, currency, sort, pageSize: excludedPageSize, page: 0 });
+    setGroup({ reason, currency, query: '', sort, pageSize: excludedPageSize, page: 0 });
   };
   const backToSummary = () => {
     setReturnTo({ reason: group.reason, currency: group.currency });
@@ -251,9 +252,15 @@ export default function PulseMonthDialog({
     }),
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
+  // Narrow the already filtered, sorted group without replacing the monthly search.
+  const groupQuery = group?.query.trim() ?? '';
+  const matchedRows = useMemo(
+    () => groupQuery ? filterExplanations(results.rows, { query: groupQuery }) : results.rows,
+    [results.rows, groupQuery],
+  );
   const totals = useMemo(
-    () => summarizeMonthlyExclusions(results.rows),
-    [results.rows],
+    () => summarizeMonthlyExclusions(matchedRows),
+    [matchedRows],
   );
   const [pageByView, setPageByView] = useState({
     entries: 0,
@@ -264,7 +271,7 @@ export default function PulseMonthDialog({
   const excluded = excludedCount > 0 && (showExcluded || !eligibleCount);
   const view = excluded ? 'excludedEntries' : 'entries';
   const inGroup = excluded && group !== null;
-  const entries = excluded ? results.rows : period.entries;
+  const entries = excluded ? matchedRows : period.entries;
   const count = entries.length;
   const pageSize = excluded ? (group?.pageSize ?? excludedPageSize) : DEFAULT_PAGE_SIZE;
   const pages = Math.max(1, Math.ceil(count / pageSize));
@@ -400,6 +407,24 @@ export default function PulseMonthDialog({
                 {t('返回原因汇总')}
               </button>
               <strong>{t(exclusionReasonLabel(group.reason))} · {group.currency}</strong>
+              <div className="pulse-group-search">
+                <input
+                  type="search"
+                  autoComplete="off"
+                  aria-label={t('在组内搜索商户或交易描述')}
+                  placeholder={t('在组内搜索商户或交易描述')}
+                  value={group.query}
+                  onChange={(event) => changePage(0, { query: event.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={!group.query}
+                  onClick={() => changePage(0, { query: '' })}
+                >
+                  {t('清空搜索')}
+                </button>
+              </div>
             </div>
           ) : (
             <ExclusionFilters
@@ -415,10 +440,13 @@ export default function PulseMonthDialog({
           )}
           <div className="pulse-exclusion-results">
             <p className="small muted" aria-live="polite">
-              {t('匹配 {count} 笔，共 {total} 笔。汇总不含还款和费用。', {
-                count,
-                total: excludedCount,
-              })}
+              {inGroup
+                ? t('组内匹配 {count} 笔，共 {total} 笔。汇总不含还款和费用。', {
+                    count, total: results.rows.length,
+                  })
+                : t('匹配 {count} 笔，共 {total} 笔。汇总不含还款和费用。', {
+                    count, total: excludedCount,
+                  })}
             </p>
             <label>
               {t('排序')}
