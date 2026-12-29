@@ -1045,3 +1045,53 @@ test('Pulse summary CSV matches all filtered pages without changing either view'
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Pulse reason summaries follow filters across pages and export the same groups', async ({ page }) => {
+  const { dialog, click, search, reason, rows, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+    '2027-01-08,,CAFE RETURN,123.45,HKD,credit,baseOnly,3333',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 30 笔');
+  await search.fill('cafe');
+  await click('下一页');
+  await dialog.getByText('按未计入原因汇总').click();
+  const groups = dialog.locator('.pulse-reason-totals li');
+  const button = dialog.getByRole('button', { name: '导出原因汇总 CSV' });
+  const csv = async () => {
+    const pending = page.waitForEvent('download');
+    await button.click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe('CardPulse_Pulse_2027-01_excluded_by_reason.csv');
+    return (await readFile(await file.path(), 'utf8')).split('\r\n');
+  };
+  await expect(groups).toHaveText([
+    '非合资格支付渠道 · CNY26 笔消费 1300.00退款 0.00净额 1300.00',
+    '未标记澳门币消费 · HKD1 笔消费 0.00退款 -123.45净额 -123.45',
+    '入账超期 · CNY1 笔消费 12.00退款 0.00净额 12.00',
+  ]);
+  const exported = await csv();
+  expect(exported.slice(1)).toEqual([
+    '"2027-01","非合资格支付渠道","CNY","26","26","0","0","0","1300.00","0.00","1300.00"',
+    '"2027-01","未标记澳门币消费","HKD","1","0","1","0","0","0.00","-123.45","-123.45"',
+    '"2027-01","入账超期","CNY","1","1","0","0","0","12.00","0.00","12.00"',
+  ]);
+  await expect(dialog).toContainText('第 26–28 笔，共 28 笔');
+  await expect(search).toHaveValue('cafe');
+  await dialog.getByLabel('排序').selectOption('amountDesc');
+  expect(await csv()).toEqual(exported);
+  await reason.selectOption('channel');
+  await expect(groups).toHaveCount(1);
+  expect(await csv()).toEqual([exported[0], exported[1]]);
+  await search.fill('no matches');
+  await expect(groups).toHaveCount(0);
+  await expect(button).toBeDisabled();
+  await click('重置筛选');
+  await expect(groups.first()).toContainText('27 笔消费 1325.00');
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await dialog.locator('.pulse-month-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

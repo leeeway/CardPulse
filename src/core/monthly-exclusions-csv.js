@@ -1,4 +1,4 @@
-import { cardSuffix } from './explanation-filters.js';
+import { cardSuffix, exclusionCount, exclusionReasonLabel } from './explanation-filters.js';
 import { channelText } from './i18n.js';
 import { fromScaledBigInt, MONTHLY_EXCLUSIONS } from './rewards.js';
 import { escapeCsvCell } from './safe-csv.js';
@@ -30,16 +30,18 @@ export function exportMonthlyExclusionsCsv(entries, t) {
   return '\uFEFF' + lines.join('\r\n');
 }
 
-export function exportMonthlyExclusionTotalsCsv(month, totals, t) {
+export function exportMonthlyExclusionTotalsCsv(month, totals, t, { byReason = false } = {}) {
   const headers = [
-    '月份', '币种', '匹配笔数', '消费笔数', '退款笔数', '还款笔数', '费用笔数',
+    '月份', ...(byReason ? ['未计入原因'] : []), '币种', '匹配笔数', '消费笔数', '退款笔数', '还款笔数', '费用笔数',
     '消费', '退款', '净额',
   ];
   const lines = [headers.map((header) => escapeCsvCell(t(header))).join(',')];
-  for (const { currency, counts, spend, refunds, net } of totals) {
-    const count = counts.spend + counts.credit + counts.repayment + counts.fee;
+  for (const row of totals) {
+    const { currency, counts, spend, refunds, net } = row;
+    const count = exclusionCount(row);
     lines.push([
       escapeCsvCell(month),
+      ...(byReason ? [escapeCsvCell(t(exclusionReasonLabel(row.reason)))] : []),
       escapeCsvCell(currency),
       ...[count, counts.spend, counts.credit, counts.repayment, counts.fee].map(escapeCsvCell),
       ...[spend, refunds, net].map((value) => `"${fromScaledBigInt(value)}"`),

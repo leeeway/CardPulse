@@ -1,7 +1,7 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { translate } from '../src/core/i18n.js';
-import { summarizeMonthlyExclusions } from '../src/core/explanation-filters.js';
+import { summarizeMonthlyExclusions, summarizeMonthlyExclusionsByReason } from '../src/core/explanation-filters.js';
 import { exportMonthlyExclusionTotalsCsv, exportMonthlyExclusionsCsv } from '../src/core/monthly-exclusions-csv.js';
 import { toScaledBigInt } from '../src/core/rewards.js';
 
@@ -50,4 +50,29 @@ it('exports localized totals without merchant or card data and counts non-spend 
   const csv = exportMonthlyExclusionTotalsCsv('2027-02', totals, translate.bind(null, 'zh-TW'));
   assert.equal(csv, '\uFEFF"月份","幣種","符合筆數","消費筆數","退款筆數","還款筆數","費用筆數","消費","退款","淨額"\r\n' +
     '"2027-02","HKD","4","1","1","1","1","1.00","-1.23","-0.23"');
+});
+
+it('groups by reason and original currency, independent of details and transaction order', () => {
+  const entry = (reason, currency, category, amount, days) => ({
+    reason, details: { days, limit: 14 }, amount: toScaledBigInt(amount),
+    transaction: { currency, category, description: 'PRIVATE', last4: '9999' },
+  });
+  const rows = [
+    entry('latePosting', 'CNY', 'spend', '15.01', 15),
+    entry('latePosting', 'HKD', 'credit', '-8.01', 20),
+    entry('latePosting', 'CNY', 'credit', '-5.02', 16),
+    entry('repayment', 'CNY', 'repayment', '-100'),
+    entry('fee', 'CNY', 'fee', '9.99'),
+  ];
+  const groups = summarizeMonthlyExclusionsByReason(rows);
+  assert.deepEqual(groups, summarizeMonthlyExclusionsByReason([...rows].reverse()));
+  assert.deepEqual(summarizeMonthlyExclusionsByReason([]), []);
+  const csv = exportMonthlyExclusionTotalsCsv('2027-03', groups, translate.bind(null, 'zh-TW'), { byReason: true });
+  assert.deepEqual(csv.split('\r\n'), [
+    '\uFEFF"月份","未計入原因","幣種","符合筆數","消費筆數","退款筆數","還款筆數","費用筆數","消費","退款","淨額"',
+    '"2027-03","費用 / 利息","CNY","1","0","0","0","1","0.00","0.00","0.00"',
+    '"2027-03","入賬逾期","CNY","2","1","1","0","0","15.01","-5.02","9.99"',
+    '"2027-03","入賬逾期","HKD","1","0","1","0","0","0.00","-8.01","-8.01"',
+    '"2027-03","還款","CNY","1","0","0","1","0","0.00","0.00","0.00"',
+  ]);
 });

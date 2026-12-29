@@ -4,6 +4,9 @@ import { download } from '../download.js';
 import { exportMonthlyExclusionsCsv, exportMonthlyExclusionTotalsCsv } from '../core/monthly-exclusions-csv.js';
 import {
   cardSuffix,
+  exclusionReasonLabel,
+  summarizeMonthlyExclusionsByReason,
+  exclusionCount,
   filterMonthlyExclusions,
   summarizeMonthlyExclusions,
 } from '../core/explanation-filters.js';
@@ -34,19 +37,6 @@ const DEFAULT_FILTERS = {
   last4: 'all',
   ...EMPTY_AMOUNT_FILTER,
 };
-const REASON_LABELS = {
-  repayment: '还款',
-  fee: '费用 / 利息',
-  currency: '不适用的币种',
-  baseOnlyRefund: '仅扣回基础返现',
-  hkd: '未标记澳门币消费',
-  channel: '非合资格支付渠道',
-  unknownChannel: '待确认渠道',
-  notRegistered: '未填写登记日',
-  beforeRegistration: '交易早于登记日',
-  earlyPosting: '记账早于交易',
-  latePosting: '入账超期',
-};
 
 function ExclusionFilters({ filters, results, onChange, t }) {
   const { reason, query, from, to, last4, currency, minimum, maximum } =
@@ -75,7 +65,7 @@ function ExclusionFilters({ filters, results, onChange, t }) {
             </option>
             {Array.from(results.reasonCounts, ([key, count]) => (
               <option key={key} value={key}>
-                {t(REASON_LABELS[key] ?? MONTHLY_EXCLUSIONS[key])} ·{' '}
+                {t(exclusionReasonLabel(key))} ·{' '}
                 {t('{count} 笔', { count })}
               </option>
             ))}
@@ -175,6 +165,39 @@ function ExclusionTotals({ totals, t }) {
         </div>
       ))}
     </section>
+  );
+}
+
+function ReasonTotals({ entries, month, t }) {
+  const totals = useMemo(() => summarizeMonthlyExclusionsByReason(entries), [entries]);
+  return (
+    <details className="pulse-reason-totals">
+      <summary>{t('按未计入原因汇总')}</summary>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={!totals.length}
+        onClick={() => download(
+          exportMonthlyExclusionTotalsCsv(month, totals, t, { byReason: true }),
+          `CardPulse_Pulse_${month}_excluded_by_reason.csv`,
+          'text/csv;charset=utf-8;',
+        )}
+      >
+        <Download size={14} aria-hidden="true" />
+        {t('导出原因汇总 CSV')}
+      </button>
+      <ul aria-live="polite">
+        {totals.map((row) => (
+          <li key={row.reason + ':' + row.currency}>
+            <strong>{t(exclusionReasonLabel(row.reason))} · {row.currency}</strong>
+            <span>{t('{count} 笔', { count: exclusionCount(row) })}</span>
+            <span>{t('消费')} {money(row.spend)}</span>
+            <span>{t('退款')} {money(row.refunds)}</span>
+            <strong>{t('净额')} {money(row.net)}</strong>
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -389,6 +412,7 @@ export default function PulseMonthDialog({
         ref={scroller}
         tabIndex={0}
       >
+        {excluded && <ReasonTotals entries={entries} month={period.label} t={t} />}
         {!count && (
           <p className="small muted pulse-exclusion-empty">
             {t('此范围没有记录')}

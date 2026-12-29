@@ -99,6 +99,7 @@ Select **2027** in the Pulse panel for a preview. The default follows the Hong K
 - **Page through exclusions.** Choose 25, 50 or 100 transactions per page. Enter a page number and press Enter or click Jump. Changing the page size returns to page 1, updates the displayed range and keeps your filters and sort order. The page size is saved locally. Reopening details, switching months or restarting and unlocking the app starts on page 1 with your last page size and sort order. Changing or clearing filters keeps the page size and sort order.
 - **Export monthly exclusions.** Use the detail CSV button to export every matching transaction across all pages in the current order. The CSV includes the date basis, last four card digits, merchant, payment channel, signed original amount and reason for exclusion. Refunds and repayments are negative. Store this unencrypted file securely.
 - **Export a monthly summary.** The summary CSV includes one row per matching currency with spending, signed refunds and net amounts across all pages. Repayments and fees contribute to counts only. The unencrypted summary omits merchants and card numbers.
+- **Review totals by exclusion reason.** Expand the breakdown above the excluded transactions to see counts, spending, signed refunds and net amounts for each reason and currency. Export this breakdown as a separate CSV with counts by transaction type. All filtered pages are included regardless of sort order.
 
 ### Transaction review and statement management
 

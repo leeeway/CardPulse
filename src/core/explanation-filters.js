@@ -1,3 +1,4 @@
+import { MONTHLY_EXCLUSIONS } from './rewards.js';
 import { categoryForTransaction } from './review.js';
 import {
   currencyAmountMatcher,
@@ -132,4 +133,38 @@ export function summarizeMonthlyExclusions(entries) {
     row.net += amount;
   }
   return [...totals.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+}
+
+const REASON_LABELS = {
+  repayment: '还款',
+  fee: '费用 / 利息',
+  currency: '不适用的币种',
+  baseOnlyRefund: '仅扣回基础返现',
+  hkd: '未标记澳门币消费',
+  channel: '非合资格支付渠道',
+  unknownChannel: '待确认渠道',
+  notRegistered: '未填写登记日',
+  beforeRegistration: '交易早于登记日',
+  earlyPosting: '记账早于交易',
+  latePosting: '入账超期',
+};
+
+export function exclusionReasonLabel(reason) {
+  return REASON_LABELS[reason] ?? MONTHLY_EXCLUSIONS[reason];
+}
+
+export function exclusionCount({ counts }) {
+  return counts.spend + counts.credit + counts.repayment + counts.fee;
+}
+
+export function summarizeMonthlyExclusionsByReason(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    if (!groups.has(entry.reason)) groups.set(entry.reason, []);
+    groups.get(entry.reason).push(entry);
+  }
+  // Keep group order independent of the transaction list's sort order.
+  return [...groups.keys()].sort().flatMap((reason) =>
+    summarizeMonthlyExclusions(groups.get(reason)).map((row) => ({ ...row, reason })),
+  );
 }
