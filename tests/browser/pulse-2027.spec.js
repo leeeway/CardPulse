@@ -1095,3 +1095,70 @@ test('Pulse reason summaries follow filters across pages and export the same gro
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Pulse group drill-down isolates reason and currency and restores both pagers', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+    '2027-01-08,,CAFE RMB,18,CNY,debit,exclude,0012',
+    '2027-01-09,,CAFE HK,28,HKD,debit,exclude,0012',
+    '2027-01-09,,CAFE OTHER CARD,29,HKD,debit,exclude,2222',
+    '2027-01-09,,CAFE SMALL,2,HKD,debit,exclude,0012',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 33 笔');
+  await search.fill('cafe');
+  await dialog.getByLabel('交易截止日期').fill('2027-01-10');
+  await dialog.getByLabel('最低金额').fill('10');
+  await dialog.getByLabel('卡号末四位').selectOption('0012');
+  const sort = dialog.getByLabel('排序');
+  const size = dialog.getByLabel('每页笔数');
+  await sort.selectOption('amountAsc');
+  await click('下一页');
+  await dialog.getByText('按未计入原因汇总').click();
+  const snapshot = async () => ({
+    values: await dialog.locator('input, select').evaluateAll(items => items.map(el => el.value)),
+    range: await dialog.locator('.transaction-page-range').innerText(),
+    rows: await rows.allTextContents(),
+  });
+  const original = await snapshot();
+  expect(original.range).toBe('第 26–28 笔，共 28 笔');
+  const group = name => dialog.locator('.pulse-reason-totals li button').filter({ hasText: name });
+  await group('非合资格支付渠道 · CNY').click();
+  await expect(dialog).toContainText('第 1–25 笔，共 26 笔');
+  await expect(sort).toHaveValue('amountAsc');
+  await click('下一页');
+  await expect(rows).toContainText('CAFE 26');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 33 笔');
+  await expect(dialog).toContainText('第 26–26 笔，共 26 笔');
+  const pending = page.waitForEvent('download');
+  await click('导出未计入交易汇总 CSV');
+  const csv = await readFile(await (await pending).path(), 'utf8');
+  expect(csv.split('\r\n').slice(1)).toEqual([
+    '"2027-01","CNY","26","26","0","0","0","1300.00","0.00","1300.00"',
+  ]);
+  await sort.selectOption('dateDesc');
+  await size.selectOption('50');
+  await expect(rows).toHaveCount(26);
+  await click('返回原因汇总');
+  expect(await snapshot()).toEqual(original);
+  await expect(group('非合资格支付渠道 · CNY')).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [currency, merchant] of [['CNY', 'CAFE RMB'], ['HKD', 'CAFE HK']]) {
+    await group('已设为不计奖赏 · ' + currency).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText(merchant);
+    await expect(rows).toContainText(currency);
+    await expect(rows).toContainText('已设为不计奖赏');
+    await page.keyboard.press('Escape');
+    expect(await snapshot()).toEqual(original);
+  }
+  await search.fill('cafe hk');
+  await expect(group('已设为不计奖赏 · HKD')).toBeVisible();
+  await expect(search).toBeFocused();
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

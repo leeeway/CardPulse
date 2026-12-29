@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Download } from 'lucide-react';
 import { download } from '../download.js';
 import { exportMonthlyExclusionsCsv, exportMonthlyExclusionTotalsCsv } from '../core/monthly-exclusions-csv.js';
 import {
@@ -168,10 +168,15 @@ function ExclusionTotals({ totals, t }) {
   );
 }
 
-function ReasonTotals({ entries, month, t }) {
+function ReasonTotals({ entries, month, onSelect, returnTo, t }) {
+  const [expanded, setExpanded] = useState(Boolean(returnTo));
   const totals = useMemo(() => summarizeMonthlyExclusionsByReason(entries), [entries]);
   return (
-    <details className="pulse-reason-totals">
+    <details
+      className="pulse-reason-totals"
+      open={expanded}
+      onToggle={(event) => setExpanded(event.currentTarget.open)}
+    >
       <summary>{t('按未计入原因汇总')}</summary>
       <button
         type="button"
@@ -189,11 +194,18 @@ function ReasonTotals({ entries, month, t }) {
       <ul aria-live="polite">
         {totals.map((row) => (
           <li key={row.reason + ':' + row.currency}>
-            <strong>{t(exclusionReasonLabel(row.reason))} · {row.currency}</strong>
-            <span>{t('{count} 笔', { count: exclusionCount(row) })}</span>
-            <span>{t('消费')} {money(row.spend)}</span>
-            <span>{t('退款')} {money(row.refunds)}</span>
-            <strong>{t('净额')} {money(row.net)}</strong>
+            <button
+              type="button"
+              autoFocus={returnTo?.reason === row.reason && returnTo.currency === row.currency}
+              onClick={() => onSelect(row)}
+            >
+              <strong>{t(exclusionReasonLabel(row.reason))} · {row.currency}</strong>
+              <span>{t('{count} 笔', { count: exclusionCount(row) })}</span>
+              <span>{t('消费')} {money(row.spend)}</span>
+              <span>{t('退款')} {money(row.refunds)}</span>
+              <strong>{t('净额')} {money(row.net)}</strong>
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
           </li>
         ))}
       </ul>
@@ -220,9 +232,24 @@ export default function PulseMonthDialog({
   const scroller = useRef(null);
   const [showExcluded, setShowExcluded] = useState(initialExcluded);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  // Drill-down controls are temporary. Leave the monthly filters and preferences intact.
+  const [group, setGroup] = useState(null);
+  const [returnTo, setReturnTo] = useState(null);
+  const openGroup = ({ reason, currency }) => {
+    setGroup({ reason, currency, sort, pageSize: excludedPageSize, page: 0 });
+  };
+  const backToSummary = () => {
+    setReturnTo({ reason: group.reason, currency: group.currency });
+    setGroup(null);
+  };
+  const activeSort = group?.sort ?? sort;
+  const activeReason = group?.reason ?? filters.reason;
+  const activeCurrency = group?.currency ?? filters.currency;
   const results = useMemo(
-    () => filterMonthlyExclusions(period.excludedEntries, { ...filters, sort }),
-    [period.excludedEntries, filters, sort],
+    () => filterMonthlyExclusions(period.excludedEntries, {
+      ...filters, reason: activeReason, currency: activeCurrency, sort: activeSort,
+    }),
+    [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
   const totals = useMemo(
     () => summarizeMonthlyExclusions(results.rows),
@@ -236,11 +263,12 @@ export default function PulseMonthDialog({
   const excludedCount = period.excludedEntries?.length || 0;
   const excluded = excludedCount > 0 && (showExcluded || !eligibleCount);
   const view = excluded ? 'excludedEntries' : 'entries';
+  const inGroup = excluded && group !== null;
   const entries = excluded ? results.rows : period.entries;
   const count = entries.length;
-  const pageSize = excluded ? excludedPageSize : DEFAULT_PAGE_SIZE;
+  const pageSize = excluded ? (group?.pageSize ?? excludedPageSize) : DEFAULT_PAGE_SIZE;
   const pages = Math.max(1, Math.ceil(count / pageSize));
-  const current = Math.min(pageByView[view], pages - 1);
+  const current = Math.min(inGroup ? group.page : pageByView[view], pages - 1);
   const start = current * pageSize;
   const rows = entries.slice(start, start + pageSize);
   const columns = excluded
@@ -258,14 +286,18 @@ export default function PulseMonthDialog({
     onClose();
   };
 
-  const changePage = (next) => {
+  const changePage = (next, groupChanges = {}) => {
     scroller.current.scrollTop = 0;
+    if (inGroup) {
+      setGroup({ ...group, ...groupChanges, page: next });
+      return;
+    }
     setPageByView((previous) => ({ ...previous, [view]: next }));
   };
 
   const changeExcludedPageSize = (size) => {
-    onExcludedPageSizeChange(size);
-    changePage(0);
+    if (!inGroup) onExcludedPageSizeChange(size);
+    changePage(0, { pageSize: size });
   };
 
   return (
@@ -275,7 +307,8 @@ export default function PulseMonthDialog({
       aria-labelledby="pulse-month-title"
       onCancel={(event) => {
         event.preventDefault();
-        close();
+        if (inGroup) backToSummary();
+        else close();
       }}
     >
       <div className="modal-header">
@@ -334,7 +367,10 @@ export default function PulseMonthDialog({
             type="button"
             className="btn"
             aria-pressed={!excluded}
-            onClick={() => setShowExcluded(false)}
+            onClick={() => {
+              setReturnTo(null);
+              setShowExcluded(false);
+            }}
           >
             {t('合资格 {count} 笔', { count: eligibleCount })}
           </button>
@@ -350,15 +386,26 @@ export default function PulseMonthDialog({
       )}
       {excluded ? (
         <>
-          <ExclusionFilters
-            filters={filters}
-            results={results}
-            t={t}
-            onChange={(next) => {
-              setFilters(next);
-              changePage(0);
-            }}
-          />
+          {inGroup ? (
+            <div className="pulse-group-header">
+              <button type="button" className="btn btn-secondary" autoFocus onClick={backToSummary}>
+                <ArrowLeft size={14} aria-hidden="true" />
+                {t('返回原因汇总')}
+              </button>
+              <strong>{t(exclusionReasonLabel(group.reason))} · {group.currency}</strong>
+            </div>
+          ) : (
+            <ExclusionFilters
+              filters={filters}
+              results={results}
+              t={t}
+              onChange={(next) => {
+                setReturnTo(null);
+                setFilters(next);
+                changePage(0);
+              }}
+            />
+          )}
           <div className="pulse-exclusion-results">
             <p className="small muted" aria-live="polite">
               {t('匹配 {count} 笔，共 {total} 笔。汇总不含还款和费用。', {
@@ -369,10 +416,10 @@ export default function PulseMonthDialog({
             <label>
               {t('排序')}
               <select
-                value={sort}
+                value={activeSort}
                 onChange={(event) => {
-                  onSortChange(event.target.value);
-                  changePage(0);
+                  if (!inGroup) onSortChange(event.target.value);
+                  changePage(0, { sort: event.target.value });
                 }}
               >
                 {Object.entries(SORT_LABELS).map(([value, label]) => (
@@ -407,12 +454,14 @@ export default function PulseMonthDialog({
         </>
       )}
       <div
-        key={view}
+        key={inGroup ? 'group' : view}
         className="pulse-month-scroll"
         ref={scroller}
         tabIndex={0}
       >
-        {excluded && <ReasonTotals entries={entries} month={period.label} t={t} />}
+        {excluded && !inGroup && (
+          <ReasonTotals entries={entries} month={period.label} onSelect={openGroup} returnTo={returnTo} t={t} />
+        )}
         {!count && (
           <p className="small muted pulse-exclusion-empty">
             {t('此范围没有记录')}

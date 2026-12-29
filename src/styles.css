@@ -1846,23 +1846,46 @@ footer a {
   margin: 6px 0;
   padding: 0;
 }
-.pulse-reason-totals li {
+.pulse-group-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 13px;
+}
+.pulse-reason-totals li button {
+  position: relative;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: none;
   display: grid;
   grid-template-columns: 2fr auto repeat(3, minmax(0, 1fr));
   gap: 6px;
-  padding: 8px 0;
+  padding: 10px 20px 10px 4px;
   border-top: 1px solid var(--border);
   text-align: right;
   overflow-wrap: anywhere;
 }
-.pulse-reason-totals li > :first-child {
+.pulse-reason-totals li button:is(:hover, :focus-visible) {
+  background: var(--accent-soft);
+}
+.pulse-reason-totals li button svg {
+  position: absolute;
+  right: 2px;
+  top: calc(50% - 7px);
+  color: var(--accent);
+}
+.pulse-reason-totals li button > :first-child {
+  color: var(--accent);
   text-align: left;
 }
 @media (max-width: 680px) {
-  .pulse-reason-totals li {
+  .pulse-reason-totals li button {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .pulse-reason-totals li > :first-child {
+  .pulse-reason-totals li button > :first-child {
     grid-column: span 2;
   }
 }
