@@ -7,7 +7,6 @@ import {
   exclusionReasonLabel,
   summarizeMonthlyExclusionsByReason,
   exclusionCount,
-  filterExplanations,
   filterMonthlyExclusions,
   summarizeMonthlyExclusions,
 } from '../core/explanation-filters.js';
@@ -237,7 +236,10 @@ export default function PulseMonthDialog({
   const [group, setGroup] = useState(null);
   const [returnTo, setReturnTo] = useState(null);
   const openGroup = ({ reason, currency }) => {
-    setGroup({ reason, currency, query: '', sort, pageSize: excludedPageSize, page: 0 });
+    setGroup({
+      reason, currency, query: '', from: '', to: '',
+      sort, pageSize: excludedPageSize, page: 0,
+    });
   };
   const backToSummary = () => {
     setReturnTo({ reason: group.reason, currency: group.currency });
@@ -252,11 +254,13 @@ export default function PulseMonthDialog({
     }),
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
-  // Narrow the already filtered, sorted group without replacing the monthly search.
-  const groupQuery = group?.query.trim() ?? '';
-  const matchedRows = useMemo(
-    () => groupQuery ? filterExplanations(results.rows, { query: groupQuery }) : results.rows,
-    [results.rows, groupQuery],
+  // Apply group filters to the monthly matches so clearing them never widens the parent scope.
+  const { query = '', from = '', to = '' } = group ?? {};
+  const { rows: matchedRows, dateError } = useMemo(
+    () => query || from || to
+      ? filterMonthlyExclusions(results.rows, { query, from, to })
+      : results,
+    [results, query, from, to],
   );
   const totals = useMemo(
     () => summarizeMonthlyExclusions(matchedRows),
@@ -401,31 +405,41 @@ export default function PulseMonthDialog({
       {excluded ? (
         <>
           {inGroup ? (
-            <div className="pulse-group-header">
-              <button type="button" className="btn btn-secondary" autoFocus onClick={backToSummary}>
-                <ArrowLeft size={14} aria-hidden="true" />
-                {t('返回原因汇总')}
-              </button>
-              <strong>{t(exclusionReasonLabel(group.reason))} · {group.currency}</strong>
-              <div className="pulse-group-search">
-                <input
-                  type="search"
-                  autoComplete="off"
-                  aria-label={t('在组内搜索商户或交易描述')}
-                  placeholder={t('在组内搜索商户或交易描述')}
-                  value={group.query}
-                  onChange={(event) => changePage(0, { query: event.target.value })}
-                />
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  disabled={!group.query}
-                  onClick={() => changePage(0, { query: '' })}
-                >
-                  {t('清空搜索')}
+            <>
+              <div className="pulse-group-header">
+                <button type="button" className="btn btn-secondary" autoFocus onClick={backToSummary}>
+                  <ArrowLeft size={14} aria-hidden="true" />
+                  {t('返回原因汇总')}
                 </button>
+                <strong>{t(exclusionReasonLabel(group.reason))} · {group.currency}</strong>
+                <div className="pulse-group-search">
+                  <input
+                    type="search"
+                    autoComplete="off"
+                    aria-label={t('在组内搜索商户或交易描述')}
+                    placeholder={t('在组内搜索商户或交易描述')}
+                    value={group.query}
+                    onChange={(event) => changePage(0, { query: event.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={!group.query}
+                    onClick={() => changePage(0, { query: '' })}
+                  >
+                    {t('清空搜索')}
+                  </button>
+                </div>
               </div>
-            </div>
+              <TransactionDateRange
+                className="pulse-exclusion-filters pulse-exclusion-dates"
+                from={from}
+                to={to}
+                error={dateError}
+                onChange={(from, to) => changePage(0, { from, to })}
+                t={t}
+              />
+            </>
           ) : (
             <ExclusionFilters
               filters={filters}

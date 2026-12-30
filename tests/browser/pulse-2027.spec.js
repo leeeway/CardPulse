@@ -386,7 +386,14 @@ async function openMonthlyFilterFixture(page, extraRows = []) {
   const reason = dialog.getByRole('combobox', { name: '未计入原因' });
   const search = dialog.getByRole('searchbox', { name: '商户与描述' });
   const options = reason.locator('option');
+  const download = async (button) => {
+    const pending = page.waitForEvent('download');
+    await button.click();
+    const file = await pending;
+    return (await readFile(await file.path(), 'utf8')).split('\r\n').slice(1);
+  };
   return {
+    download,
     months,
     rewardSnapshot,
     dialog,
@@ -1172,7 +1179,7 @@ test('Pulse group drill-down isolates reason and currency and restores both page
 });
 
 test('Pulse group search narrows monthly matches and both CSVs across pages', async ({ page }) => {
-  const { dialog, click, rows, search, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
     ...Array.from({ length: 26 }, (_, i) =>
       `2027-01-08,,CAFE EAST ${i + 1},10,CNY,debit,exclude,0012`),
     '2027-01-09,,CAFE EAST RETURN,3.25,CNY,credit,exclude,0012',
@@ -1195,12 +1202,6 @@ test('Pulse group search narrows monthly matches and both CSVs across pages', as
   const totals = dialog.getByRole('region', { name: '全部匹配交易金额汇总' });
   const details = dialog.getByRole('button', { name: '导出未计入交易 CSV', exact: true });
   const summary = dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' });
-  const download = async (button) => {
-    const pending = page.waitForEvent('download');
-    await button.click();
-    const file = await pending;
-    return (await readFile(await file.path(), 'utf8')).split('\r\n').slice(1);
-  };
   await click('下一页');
   await query.fill(' eAsT ');
   await expect(dialog).toContainText('组内匹配 27 笔，共 28 笔');
@@ -1240,6 +1241,84 @@ test('Pulse group search narrows monthly matches and both CSVs across pages', as
   expect(await rows.allTextContents()).toEqual(original);
   await group.click();
   await expect(query).toHaveValue('');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Group dates intersect monthly filters and search before paging, totals and both CSVs', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
+    ...Array.from({ length: 26 }, (_, i) =>
+      `2027-01-08,,CAFE EAST ${i + 1},10,CNY,debit,exclude,0012`),
+    '2027-01-11,2027-01-09,CAFE EAST RETURN,3.25,CNY,credit,exclude,0012',
+    '2027-01-06,,CAFE EAST OUTSIDE,99,CNY,debit,exclude,0012',
+    '2027-01-07,,CAFE EAST EARLY,5,CNY,debit,exclude,0012',
+    '2027-01-10,,CAFE EAST LATE,7,CNY,debit,exclude,0012',
+    '2027-01-09,,CAFE WEST,8,CNY,debit,exclude,0012',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 60 笔');
+  const from = dialog.getByLabel('交易起始日期');
+  const to = dialog.getByLabel('交易截止日期');
+  const sort = dialog.getByLabel('排序');
+  await search.fill('cafe');
+  await from.fill('2027-01-07');
+  await to.fill('2027-01-10');
+  await sort.selectOption('amountAsc');
+  await click('下一页');
+  await dialog.getByText('按未计入原因汇总').click();
+  const original = await rows.allTextContents();
+  const group = dialog.locator('.pulse-reason-totals li button').filter({ hasText: '已设为不计奖赏 · CNY' });
+  await group.click();
+  const query = dialog.getByRole('searchbox', { name: '在组内搜索商户或交易描述' });
+  const totals = dialog.getByRole('region', { name: '全部匹配交易金额汇总' });
+  const details = dialog.getByRole('button', { name: '导出未计入交易 CSV', exact: true });
+  const summary = dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' });
+  await query.fill('east');
+  await click('下一页');
+  await from.fill('2027-01-08');
+  await expect(dialog).toContainText('第 1–25 笔，共 28 笔');
+  await click('下一页');
+  await to.fill('2027-01-09');
+  await expect(dialog).toContainText('组内匹配 27 笔，共 30 笔');
+  await expect(dialog).toContainText('第 1–25 笔，共 27 笔');
+  await expect(totals).toHaveText('CNY消费 260.00退款 -3.25净额 256.75');
+  await click('下一页');
+  const lines = await download(details);
+  expect(lines).toHaveLength(27);
+  expect(lines[0]).toContain('"2027-01-09","按交易日期","2027-01-11","0012","CAFE EAST RETURN"');
+  for (let i = 1; i <= 26; i++) {
+    expect(lines[i]).toContain(`"2027-01-08","按记账日期","2027-01-08","0012","CAFE EAST ${i}"`);
+  }
+  expect(await download(summary)).toEqual([
+    '"2027-01","CNY","27","26","1","0","0","260.00","-3.25","256.75"',
+  ]);
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 60 笔');
+  await expect(dialog).toContainText('第 26–27 笔，共 27 笔');
+  await click('清空日期筛选');
+  await expect(query).toHaveValue('east');
+  await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
+  await expect(totals).toHaveText('CNY消费 272.00退款 -3.25净额 268.75');
+  await from.fill('2027-01-09');
+  await to.fill('2027-01-08');
+  await expect(dialog.getByRole('alert')).toContainText('起始日期不能晚于结束日期');
+  await expect(details).toBeDisabled();
+  await expect(summary).toBeDisabled();
+  await expect(totals).toHaveCount(0);
+  await to.fill('2027-01-09');
+  await expect(totals).toHaveText('CNY消费 0.00退款 -3.25净额 -3.25');
+  await click('清空搜索');
+  await expect(totals).toHaveText('CNY消费 8.00退款 -3.25净额 4.75');
+  await click('返回原因汇总');
+  await expect(group).toBeFocused();
+  await expect(search).toHaveValue('cafe');
+  await expect(from).toHaveValue('2027-01-07');
+  await expect(to).toHaveValue('2027-01-10');
+  await expect(sort).toHaveValue('amountAsc');
+  await expect(dialog).toContainText('第 26–30 笔，共 30 笔');
+  expect(await rows.allTextContents()).toEqual(original);
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
