@@ -245,7 +245,7 @@ export default function PulseMonthDialog({
   const [returnTo, setReturnTo] = useState(null);
   const openGroup = ({ reason, currency }) => {
     setGroup({
-      reason, currency, query: '', from: '', to: '', last4: 'all',
+      ...DEFAULT_FILTERS, reason, currency,
       sort, pageSize: excludedPageSize, page: 0,
     });
   };
@@ -263,13 +263,13 @@ export default function PulseMonthDialog({
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
   // Apply group filters to the monthly matches so clearing them never widens the parent scope.
-  const { query = '', from = '', to = '', last4 = 'all' } = group ?? {};
+  const { query, from, to, last4, minimum, maximum } = group ?? DEFAULT_FILTERS;
   const groupOpen = group !== null;
   const groupResults = useMemo(
     () => groupOpen
-      ? filterMonthlyExclusions(results.rows, { query, from, to, last4 })
+      ? filterMonthlyExclusions(results.rows, { query, from, to, last4, minimum, maximum })
       : results,
-    [results, groupOpen, query, from, to, last4],
+    [results, groupOpen, query, from, to, last4, minimum, maximum],
   );
   const matchedRows = groupResults.rows;
   const totals = useMemo(
@@ -453,8 +453,19 @@ export default function PulseMonthDialog({
                 className="pulse-exclusion-filters pulse-exclusion-dates"
                 from={from}
                 to={to}
+                showHint={false}
                 error={groupResults.dateError}
                 onChange={(from, to) => changePage(0, { from, to })}
+                t={t}
+              />
+              <TransactionAmountFilter
+                amountOnly
+                className="pulse-exclusion-filters pulse-group-amounts"
+                minimum={minimum}
+                maximum={maximum}
+                error={groupResults.amountError}
+                hint="缺交易日时用记账日。原币金额含上下限，退款按绝对值匹配。"
+                onChange={(patch) => changePage(0, patch)}
                 t={t}
               />
             </>

@@ -1796,7 +1796,7 @@ footer a {
     font-size: 12px;
   }
   .pulse-month-dialog .pulse-exclusion-results p,
-  .pulse-month-dialog .pulse-exclusion-amounts + p {
+  .pulse-month-dialog :is(.pulse-exclusion-amounts, .pulse-group-amounts) + p {
     font-size: 11px;
     line-height: 1.3;
   }
@@ -1991,18 +1991,21 @@ footer a {
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 6px;
   }
-  .pulse-exclusion-dates {
+  .pulse-exclusion-dates,
+  .pulse-group-amounts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .pulse-exclusion-amounts {
     grid-template-columns: minmax(108px, 1.25fr) repeat(2, minmax(0, 1fr));
   }
   .pulse-exclusion-amounts :is(input, select),
-  .pulse-exclusion-dates input {
+  .pulse-exclusion-dates input,
+  .pulse-group-amounts input {
     padding-inline: 4px;
   }
   .pulse-exclusion-amounts button,
-  .pulse-exclusion-dates button {
+  .pulse-exclusion-dates button,
+  .pulse-group-amounts button {
     grid-column: 1 / -1;
     height: 30px;
     padding-block: 3px;
@@ -2013,7 +2016,7 @@ footer a {
   .pulse-exclusion-cards :is(select, input) {
     padding-inline: 4px;
   }
-  .pulse-exclusion-filters:not(.pulse-exclusion-dates, .pulse-exclusion-amounts, .pulse-exclusion-cards) .field:first-child {
+  .pulse-exclusion-filters:not(.pulse-exclusion-dates, .pulse-group-amounts, .pulse-exclusion-amounts, .pulse-exclusion-cards) .field:first-child {
     grid-column: 1 / -1;
   }
   .pulse-month-scroll :is(table:not([hidden]), tbody) {

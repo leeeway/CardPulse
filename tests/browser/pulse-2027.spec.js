@@ -1410,3 +1410,93 @@ test('Group card counts follow search and dates while both exports include every
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Group original amount bounds narrow card counts, totals and exports without changing the monthly view', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
+    ...Array.from({ length: 26 }, (_, i) =>
+      `2027-01-08,,CAFE EAST ${i + 1},10,HKD,debit,exclude,0012`),
+    '2027-01-09,,CAFE EAST RETURN,3.25,HKD,credit,exclude,0012',
+    '2027-01-09,,CAFE EAST LOW,3.24,HKD,credit,exclude,0012',
+    '2027-01-09,,CAFE EAST HIGH,10.01,HKD,debit,exclude,0012',
+    '2027-01-09,,CAFE EAST OTHER,7,HKD,debit,exclude,2222',
+    '2027-01-09,,CAFE WEST,9,HKD,debit,exclude,0012',
+    '2027-01-07,,CAFE EAST EARLY,5,HKD,debit,exclude,0012',
+    '2027-01-09,,CAFE EAST UNKNOWN,11,HKD,debit,exclude,',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 62 笔');
+  await search.fill('cafe');
+  const sort = dialog.getByLabel('排序');
+  const min = dialog.getByLabel('最低金额');
+  const max = dialog.getByLabel('最高金额');
+  await min.fill('3');
+  await sort.selectOption('amountAsc');
+  await click('下一页');
+  await dialog.getByText('按未计入原因汇总').click();
+  const original = await rows.allTextContents();
+  const group = dialog.locator('.pulse-reason-totals li button').filter({ hasText: '已设为不计奖赏 · HKD' });
+  await group.click();
+  const card = dialog.getByRole('combobox', { name: '卡号末四位' });
+  const query = dialog.getByRole('searchbox', { name: '在组内搜索商户或交易描述' });
+  const totals = dialog.getByRole('region', { name: '全部匹配交易金额汇总' });
+  const details = dialog.getByRole('button', { name: '导出未计入交易 CSV' });
+  const summary = dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' });
+  await query.fill('east');
+  await dialog.getByLabel('交易起始日期').fill('2027-01-08');
+  await dialog.getByLabel('交易截止日期').fill('2027-01-09');
+  await card.selectOption('0012');
+  await click('下一页');
+  await min.fill('3.25');
+  await expect(dialog).toContainText('第 1–25 笔，共 28 笔');
+  await expect(totals).toHaveText('HKD消费 270.01退款 -3.25净额 266.76');
+  await click('下一页');
+  await max.fill('10');
+  await expect(dialog).toContainText('第 1–25 笔，共 27 笔');
+  await expect(card.locator('option')).toHaveText([
+    '全部卡片 · 28 笔', '0012 · 27 笔', '2222 · 1 笔', '末四位未记录 · 0 笔',
+  ]);
+  await expect(totals).toHaveText('HKD消费 260.00退款 -3.25净额 256.75');
+  await click('下一页');
+  const lines = await download(details);
+  expect(lines).toHaveLength(27);
+  expect(lines[0]).toContain('"HKD","-3.25","退款"');
+  for (let i = 1; i <= 26; i++) expect(lines[i]).toContain(`"0012","CAFE EAST ${i}"`);
+  expect(await download(summary)).toEqual([
+    '"2027-01","HKD","27","26","1","0","0","260.00","-3.25","256.75"',
+  ]);
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 62 笔');
+  await expect(dialog).toContainText('第 26–27 笔，共 27 笔');
+  await click('清空金额筛选');
+  await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
+  await expect(totals).toHaveText('HKD消费 270.01退款 -6.49净额 263.52');
+  await expect(card.locator('option')).toHaveText([
+    '全部卡片 · 31 笔', '0012 · 29 笔', '2222 · 1 笔', '末四位未记录 · 1 笔',
+  ]);
+  await expect(card).toHaveValue('0012');
+  await expect(query).toHaveValue('east');
+  await expect(sort).toHaveValue('amountAsc');
+  await min.fill('3.25');
+  await max.fill('3.24');
+  await expect(dialog.getByRole('alert')).toContainText('最低金额不能高于最高金额');
+  await expect(details).toBeDisabled();
+  await expect(summary).toBeDisabled();
+  await expect(totals).toHaveCount(0);
+  await max.fill('3.25');
+  await expect(totals).toHaveText('HKD消费 0.00退款 -3.25净额 -3.25');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(min).toBeInViewport();
+  await expect(max).toBeInViewport();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await click('返回原因汇总');
+  await expect(group).toBeFocused();
+  await expect(min).toHaveValue('3');
+  await expect(max).toHaveValue('');
+  await expect(search).toHaveValue('cafe');
+  await expect(sort).toHaveValue('amountAsc');
+  expect(await rows.allTextContents()).toEqual(original);
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
