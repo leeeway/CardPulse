@@ -1853,6 +1853,9 @@ footer a {
   gap: 8px;
   font-size: 13px;
 }
+.pulse-group-reset {
+  margin-left: auto;
+}
 .pulse-group-filters {
   display: flex;
   flex-wrap: wrap;

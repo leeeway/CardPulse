@@ -16,7 +16,6 @@ import {
   fromScaledBigInt as money,
   MONTHLY_EXCLUSIONS,
 } from '../core/rewards.js';
-import { EMPTY_AMOUNT_FILTER } from '../core/transaction-amounts.js';
 import TransactionAmountFilter from './TransactionAmountFilter.jsx';
 import TransactionDateRange from './TransactionDateRange.jsx';
 import TransactionPagination from './TransactionPagination.jsx';
@@ -29,14 +28,23 @@ const SORT_LABELS = {
   [TRANSACTION_SORT.AMOUNT_ASC]: '原币金额（升序）',
   [TRANSACTION_SORT.AMOUNT_DESC]: '原币金额（降序）',
 };
-const DEFAULT_FILTERS = {
-  reason: 'all',
+const DEFAULT_GROUP_FILTERS = {
   query: '',
   from: '',
   to: '',
   last4: 'all',
-  ...EMPTY_AMOUNT_FILTER,
+  minimum: '',
+  maximum: '',
 };
+const DEFAULT_FILTERS = {
+  ...DEFAULT_GROUP_FILTERS,
+  reason: 'all',
+  currency: '',
+};
+
+function hasActiveFilters(values, defaults) {
+  return Object.keys(defaults).some((key) => values[key] !== defaults[key]);
+}
 
 function CardSuffixFilter({ last4, results, onChange, t }) {
   return (
@@ -117,16 +125,7 @@ function ExclusionFilters({ filters, results, onChange, t }) {
         <button
           className="btn btn-secondary"
           type="button"
-          disabled={
-            reason === 'all' &&
-            last4 === 'all' &&
-            !query &&
-            !from &&
-            !to &&
-            !currency &&
-            !minimum &&
-            !maximum
-          }
+          disabled={!hasActiveFilters(filters, DEFAULT_FILTERS)}
           onClick={() => onChange(DEFAULT_FILTERS)}
         >
           {t('重置筛选')}
@@ -245,7 +244,7 @@ export default function PulseMonthDialog({
   const [returnTo, setReturnTo] = useState(null);
   const openGroup = ({ reason, currency }) => {
     setGroup({
-      ...DEFAULT_FILTERS, reason, currency,
+      ...DEFAULT_GROUP_FILTERS, reason, currency,
       sort, pageSize: excludedPageSize, page: 0,
     });
   };
@@ -263,7 +262,7 @@ export default function PulseMonthDialog({
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
   // Apply group filters to the monthly matches so clearing them never widens the parent scope.
-  const { query, from, to, last4, minimum, maximum } = group ?? DEFAULT_FILTERS;
+  const { query, from, to, last4, minimum, maximum } = group ?? DEFAULT_GROUP_FILTERS;
   const groupOpen = group !== null;
   const groupResults = useMemo(
     () => groupOpen
@@ -422,6 +421,14 @@ export default function PulseMonthDialog({
                   {t('返回原因汇总')}
                 </button>
                 <strong>{t(exclusionReasonLabel(group.reason))} · {group.currency}</strong>
+                <button
+                  type="button"
+                  className="btn btn-ghost pulse-group-reset"
+                  disabled={!hasActiveFilters(group, DEFAULT_GROUP_FILTERS)}
+                  onClick={() => changePage(0, DEFAULT_GROUP_FILTERS)}
+                >
+                  {t('清空全部筛选')}
+                </button>
               </div>
               <div className="pulse-group-filters">
                 <CardSuffixFilter
