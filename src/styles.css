@@ -1779,7 +1779,7 @@ footer a {
     gap: 5px;
     padding-block: 10px;
   }
-  .pulse-month-dialog .pulse-exclusion-filters :is(input, select, button) {
+  .pulse-month-dialog :is(.pulse-exclusion-filters, .pulse-group-filters) :is(input, select, button) {
     height: 30px;
     padding-block: 3px;
   }
@@ -1852,6 +1852,22 @@ footer a {
   flex-wrap: wrap;
   gap: 8px;
   font-size: 13px;
+}
+.pulse-group-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 6px 10px;
+}
+.pulse-group-filters .field {
+  flex: 1 1 180px;
+  min-width: 0;
+  margin: 0;
+  gap: 4px;
+  font-size: 12px;
+}
+.pulse-group-filters :is(select, input, button) {
+  height: 36px;
 }
 .pulse-group-search {
   display: flex;

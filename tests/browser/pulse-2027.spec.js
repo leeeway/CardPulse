@@ -1322,3 +1322,91 @@ test('Group dates intersect monthly filters and search before paging, totals and
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Group card counts follow search and dates while both exports include every matching page', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
+    ...Array.from({ length: 26 }, (_, i) =>
+      `2027-01-08,,CAFE EAST ${i + 1},10,CNY,debit,exclude,0012`),
+    '2027-01-09,,CAFE EAST RETURN,3.25,CNY,credit,exclude,0012',
+    '2027-01-09,,CAFE EAST OTHER,7,CNY,debit,exclude,2222',
+    '2027-01-09,,CAFE EAST UNKNOWN,4,CNY,debit,exclude,',
+    '2027-01-09,,CAFE WEST,9,CNY,debit,exclude,2222',
+    '2027-01-07,,CAFE EAST EARLY,5,CNY,debit,exclude,0012',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 60 笔');
+  await search.fill('cafe');
+  const sort = dialog.getByLabel('排序');
+  await sort.selectOption('amountAsc');
+  await click('下一页');
+  await dialog.getByText('按未计入原因汇总').click();
+  const original = await rows.allTextContents();
+  const group = dialog.locator('.pulse-reason-totals li button').filter({ hasText: '已设为不计奖赏 · CNY' });
+  await group.click();
+  const card = dialog.getByRole('combobox', { name: '卡号末四位' });
+  const query = dialog.getByRole('searchbox', { name: '在组内搜索商户或交易描述' });
+  const totals = dialog.getByRole('region', { name: '全部匹配交易金额汇总' });
+  const counts = async (first, other, missing) => {
+    const options = card.locator('option');
+    await expect(options).toHaveCount(4);
+    for (const label of [
+      `全部卡片 · ${first + other + missing} 笔`, `0012 · ${first} 笔`,
+      `2222 · ${other} 笔`, `末四位未记录 · ${missing} 笔`,
+    ]) await expect(card.getByRole('option', { name: label, exact: true })).toHaveCount(1);
+  };
+  await counts(28, 2, 1);
+  await query.fill('east');
+  await counts(28, 1, 1);
+  await dialog.getByLabel('交易起始日期').fill('2027-01-08');
+  await dialog.getByLabel('交易截止日期').fill('2027-01-09');
+  await counts(27, 1, 1);
+  await click('下一页');
+  await card.selectOption('0012');
+  await counts(27, 1, 1);
+  await expect(dialog).toContainText('第 1–25 笔，共 27 笔');
+  await expect(totals).toHaveText('CNY消费 260.00退款 -3.25净额 256.75');
+  await click('下一页');
+  const lines = await download(dialog.getByRole('button', { name: '导出未计入交易 CSV' }));
+  expect(lines).toHaveLength(27);
+  expect(lines[0]).toContain('"0012","CAFE EAST RETURN"');
+  for (let i = 1; i <= 26; i++) expect(lines[i]).toContain(`"0012","CAFE EAST ${i}"`);
+  expect(await download(dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' }))).toEqual([
+    '"2027-01","CNY","27","26","1","0","0","260.00","-3.25","256.75"',
+  ]);
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 60 笔');
+  await expect(card).toHaveValue('0012');
+  await expect(dialog).toContainText('第 26–27 笔，共 27 笔');
+  await card.selectOption('all');
+  await expect(dialog).toContainText('第 1–25 笔，共 29 笔');
+  await expect(totals).toHaveText('CNY消费 271.00退款 -3.25净额 267.75');
+  await expect(query).toHaveValue('east');
+  await expect(sort).toHaveValue('amountAsc');
+  await card.selectOption('missing');
+  await expect(rows).toContainText('CAFE EAST UNKNOWN');
+  await query.fill('west');
+  await counts(0, 1, 0);
+  await expect(rows).toHaveCount(0);
+  await card.selectOption('2222');
+  await expect(rows).toContainText('CAFE WEST');
+  await click('返回原因汇总');
+  await expect(group).toBeFocused();
+  await expect(card).toHaveValue('all');
+  await expect(search).toHaveValue('cafe');
+  await expect(sort).toHaveValue('amountAsc');
+  expect(await rows.allTextContents()).toEqual(original);
+  await card.selectOption('2222');
+  await group.click();
+  await expect(card.locator('option')).toHaveText(['全部卡片 · 2 笔', '2222 · 2 笔']);
+  await expect(query).toHaveValue('');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(card).toBeInViewport();
+  await expect(query).toBeInViewport();
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await click('返回原因汇总');
+  await expect(card).toHaveValue('2222');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

@@ -38,6 +38,29 @@ const DEFAULT_FILTERS = {
   ...EMPTY_AMOUNT_FILTER,
 };
 
+function CardSuffixFilter({ last4, results, onChange, t }) {
+  return (
+    <label className="field">
+      <span>{t('卡号末四位')}</span>
+      <select
+        aria-label={t('卡号末四位')}
+        value={last4}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="all">
+          {t('全部卡片')} · {t('{count} 笔', { count: results.cardTotal })}
+        </option>
+        {Array.from(results.cardCounts, ([suffix, count]) => (
+          <option key={suffix} value={suffix}>
+            {suffix === 'missing' ? t('末四位未记录') : suffix} ·{' '}
+            {t('{count} 笔', { count })}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function ExclusionFilters({ filters, results, onChange, t }) {
   const { reason, query, from, to, last4, currency, minimum, maximum } =
     filters;
@@ -72,27 +95,12 @@ function ExclusionFilters({ filters, results, onChange, t }) {
           </select>
         </label>
         {showCards && (
-          <label className="field">
-            <span>{t('卡号末四位')}</span>
-            <select
-              aria-label={t('卡号末四位')}
-              value={last4}
-              onChange={(event) =>
-                onChange({ ...filters, last4: event.target.value })
-              }
-            >
-              <option value="all">
-                {t('全部卡片')} ·{' '}
-                {t('{count} 笔', { count: results.cardTotal })}
-              </option>
-              {Array.from(results.cardCounts, ([suffix, count]) => (
-                <option key={suffix} value={suffix}>
-                  {suffix === 'missing' ? t('末四位未记录') : suffix} ·{' '}
-                  {t('{count} 笔', { count })}
-                </option>
-              ))}
-            </select>
-          </label>
+          <CardSuffixFilter
+            last4={last4}
+            results={results}
+            onChange={(last4) => onChange({ ...filters, last4 })}
+            t={t}
+          />
         )}
         <label className="field">
           <span>{t('商户与描述')}</span>
@@ -237,7 +245,7 @@ export default function PulseMonthDialog({
   const [returnTo, setReturnTo] = useState(null);
   const openGroup = ({ reason, currency }) => {
     setGroup({
-      reason, currency, query: '', from: '', to: '',
+      reason, currency, query: '', from: '', to: '', last4: 'all',
       sort, pageSize: excludedPageSize, page: 0,
     });
   };
@@ -255,13 +263,15 @@ export default function PulseMonthDialog({
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
   // Apply group filters to the monthly matches so clearing them never widens the parent scope.
-  const { query = '', from = '', to = '' } = group ?? {};
-  const { rows: matchedRows, dateError } = useMemo(
-    () => query || from || to
-      ? filterMonthlyExclusions(results.rows, { query, from, to })
+  const { query = '', from = '', to = '', last4 = 'all' } = group ?? {};
+  const groupOpen = group !== null;
+  const groupResults = useMemo(
+    () => groupOpen
+      ? filterMonthlyExclusions(results.rows, { query, from, to, last4 })
       : results,
-    [results, query, from, to],
+    [results, groupOpen, query, from, to, last4],
   );
+  const matchedRows = groupResults.rows;
   const totals = useMemo(
     () => summarizeMonthlyExclusions(matchedRows),
     [matchedRows],
@@ -274,7 +284,7 @@ export default function PulseMonthDialog({
   const excludedCount = period.excludedEntries?.length || 0;
   const excluded = excludedCount > 0 && (showExcluded || !eligibleCount);
   const view = excluded ? 'excludedEntries' : 'entries';
-  const inGroup = excluded && group !== null;
+  const inGroup = excluded && groupOpen;
   const entries = excluded ? matchedRows : period.entries;
   const count = entries.length;
   const pageSize = excluded ? (group?.pageSize ?? excludedPageSize) : DEFAULT_PAGE_SIZE;
@@ -412,6 +422,14 @@ export default function PulseMonthDialog({
                   {t('返回原因汇总')}
                 </button>
                 <strong>{t(exclusionReasonLabel(group.reason))} · {group.currency}</strong>
+              </div>
+              <div className="pulse-group-filters">
+                <CardSuffixFilter
+                  last4={last4}
+                  results={groupResults}
+                  onChange={(last4) => changePage(0, { last4 })}
+                  t={t}
+                />
                 <div className="pulse-group-search">
                   <input
                     type="search"
@@ -435,7 +453,7 @@ export default function PulseMonthDialog({
                 className="pulse-exclusion-filters pulse-exclusion-dates"
                 from={from}
                 to={to}
-                error={dateError}
+                error={groupResults.dateError}
                 onChange={(from, to) => changePage(0, { from, to })}
                 t={t}
               />
