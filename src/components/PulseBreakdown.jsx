@@ -250,6 +250,8 @@ function MonthlyBreakdown({
   pulse, t, excludedPageSize, onExcludedPageSizeChange, exclusionSort, onExclusionSortChange,
 }) {
   const [detail, setDetail] = useState(null);
+  // Only the display settings follow the user between groups and monthly dialogs.
+  const [groupView, setGroupView] = useState(null);
   const selected = pulse.periods.find(
     (period) => period.label === detail?.label,
   );
@@ -291,6 +293,8 @@ function MonthlyBreakdown({
             key={selected.label}
             period={selected}
             initialExcluded={detail.excluded}
+            groupView={groupView ?? { sort: exclusionSort, pageSize: excludedPageSize }}
+            onGroupViewChange={setGroupView}
             excludedPageSize={excludedPageSize}
             onExcludedPageSizeChange={onExcludedPageSizeChange}
             sort={exclusionSort}

@@ -228,6 +228,8 @@ function thresholdLabel({ wasMet, met }) {
 export default function PulseMonthDialog({
   period,
   initialExcluded,
+  groupView,
+  onGroupViewChange,
   excludedPageSize,
   onExcludedPageSizeChange,
   sort,
@@ -239,20 +241,17 @@ export default function PulseMonthDialog({
   const scroller = useRef(null);
   const [showExcluded, setShowExcluded] = useState(initialExcluded);
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  // Drill-down controls are temporary. Leave the monthly filters and preferences intact.
+  // Filters and page belong to this visit only.
   const [group, setGroup] = useState(null);
   const [returnTo, setReturnTo] = useState(null);
   const openGroup = ({ reason, currency }) => {
-    setGroup({
-      ...DEFAULT_GROUP_FILTERS, reason, currency,
-      sort, pageSize: excludedPageSize, page: 0,
-    });
+    setGroup({ ...DEFAULT_GROUP_FILTERS, reason, currency, page: 0 });
   };
   const backToSummary = () => {
     setReturnTo({ reason: group.reason, currency: group.currency });
     setGroup(null);
   };
-  const activeSort = group?.sort ?? sort;
+  const activeSort = group ? groupView.sort : sort;
   const activeReason = group?.reason ?? filters.reason;
   const activeCurrency = group?.currency ?? filters.currency;
   const results = useMemo(
@@ -286,7 +285,7 @@ export default function PulseMonthDialog({
   const inGroup = excluded && groupOpen;
   const entries = excluded ? matchedRows : period.entries;
   const count = entries.length;
-  const pageSize = excluded ? (group?.pageSize ?? excludedPageSize) : DEFAULT_PAGE_SIZE;
+  const pageSize = inGroup ? groupView.pageSize : excluded ? excludedPageSize : DEFAULT_PAGE_SIZE;
   const pages = Math.max(1, Math.ceil(count / pageSize));
   const current = Math.min(inGroup ? group.page : pageByView[view], pages - 1);
   const start = current * pageSize;
@@ -316,8 +315,9 @@ export default function PulseMonthDialog({
   };
 
   const changeExcludedPageSize = (size) => {
-    if (!inGroup) onExcludedPageSizeChange(size);
-    changePage(0, { pageSize: size });
+    if (inGroup) onGroupViewChange({ ...groupView, pageSize: size });
+    else onExcludedPageSizeChange(size);
+    changePage(0);
   };
 
   return (
@@ -503,8 +503,10 @@ export default function PulseMonthDialog({
               <select
                 value={activeSort}
                 onChange={(event) => {
-                  if (!inGroup) onSortChange(event.target.value);
-                  changePage(0, { sort: event.target.value });
+                  const nextSort = event.target.value;
+                  if (inGroup) onGroupViewChange({ ...groupView, sort: nextSort });
+                  else onSortChange(nextSort);
+                  changePage(0);
                 }}
               >
                 {Object.entries(SORT_LABELS).map(([value, label]) => (

@@ -1164,6 +1164,10 @@ test('Pulse group drill-down isolates reason and currency and restores both page
   // Exercise repeated Escape navigation without consuming the dialog's native close requests.
   for (let i = 0; i < 3; i++) {
     await group('非合资格支付渠道 · CNY').click();
+    if (i === 0) {
+      await expect(size).toHaveValue('50');
+      await size.selectOption('25');
+    }
     await click('下一页');
     await page.keyboard.press('Escape');
     await expect(group('非合资格支付渠道 · CNY')).toBeFocused();
@@ -1576,6 +1580,92 @@ test('Clear all group filters restores only the parent scope and retains indepen
   expect(await rows.allTextContents()).toEqual(original);
   await click('合资格 26 笔');
   await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Pulse remembers group sort and page size across visits without restoring group filters or pages', async ({ page }) => {
+  const { dialog, months, click, rows, search, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+    ...Array.from({ length: 107 }, (_, i) =>
+      `2027-01-06,,MARKET SHOP ${i + 1},${i + 1},CNY,debit,standard,0012`),
+    ...Array.from({ length: 55 }, (_, i) =>
+      `2027-01-07,,MARKET OTHER ${i + 1},${i + 1},HKD,debit,exclude,2222`),
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 191 笔');
+  const sort = dialog.getByLabel('排序');
+  const size = dialog.getByLabel('每页笔数');
+  const query = dialog.getByRole('searchbox', { name: '在组内搜索商户或交易描述' });
+  const group = currency => dialog.locator('.pulse-reason-totals li button').filter({ hasText: currency });
+  const first = async (limit, order, total) => {
+    await expect(size).toHaveValue(String(limit));
+    await expect(sort).toHaveValue(order);
+    await expect(dialog).toContainText(`第 1–${Math.min(limit, total)} 笔，共 ${total} 笔`);
+    await expect(rows).toHaveCount(Math.min(limit, total));
+  };
+  await search.fill('market');
+  await sort.selectOption('dateAsc');
+  await click('下一页');
+  await dialog.getByText('按未计入原因汇总').click();
+  const original = await rows.allTextContents();
+  const checkParent = async () => {
+    await expect(search).toHaveValue('market');
+    await expect(sort).toHaveValue('dateAsc');
+    await expect(size).toHaveValue('25');
+    await expect(dialog).toContainText('第 26–50 笔，共 162 笔');
+    expect(await rows.allTextContents()).toEqual(original);
+  };
+
+  await group('CNY').click();
+  await first(25, 'dateAsc', 107);
+  await sort.selectOption('amountDesc');
+  await size.selectOption('50');
+  await query.fill('shop');
+  await click('下一页');
+  await click('返回原因汇总');
+  await checkParent();
+  await expect(group('CNY')).toBeFocused();
+  await group('CNY').click();
+  await first(50, 'amountDesc', 107);
+  await expect(query).toHaveValue('');
+  await expect(rows.first()).toContainText('MARKET SHOP 107');
+  await click('下一页');
+  await dialog.getByLabel('最低金额').fill('8');
+  await first(50, 'amountDesc', 100);
+  await click('下一页');
+  await click('清空全部筛选');
+  await first(50, 'amountDesc', 107);
+  await click('下一页');
+  await page.keyboard.press('Escape');
+  await checkParent();
+
+  await group('HKD').click();
+  await first(50, 'amountDesc', 55);
+  await expect(rows.first()).toContainText('MARKET OTHER 55');
+  await sort.selectOption('amountAsc');
+  await size.selectOption('100');
+  await click('返回原因汇总');
+  await checkParent();
+  await group('CNY').click();
+  await first(100, 'amountAsc', 107);
+  await click('下一页');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('未计入 191 笔');
+  await expect(dialog).toContainText('第 101–107 笔，共 107 笔');
+  await click('关闭');
+  await months.first().getByRole('button', { name: /未计入/ }).click();
+  await first(25, 'dateAsc', 191);
+  await dialog.getByText('按未计入原因汇总').click();
+  await group('非合资格支付渠道 · CNY').click();
+  // Reopening the month also includes the fixture's bakery transaction without a card suffix.
+  await first(100, 'amountAsc', 134);
+  await click('关闭');
+  await months.nth(1).getByRole('button', { name: /未计入/ }).click();
+  await dialog.getByText('按未计入原因汇总').click();
+  await group('CNY').click();
+  await first(100, 'amountAsc', 1);
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
