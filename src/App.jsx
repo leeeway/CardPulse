@@ -1683,6 +1683,10 @@ export default function App() {
             />}
           </div>
           <PulseBreakdown
+            groupView={preferences.pulseExclusionGroupView}
+            onGroupViewChange={(pulseExclusionGroupView) =>
+              setPreferences((previous) => ({ ...previous, pulseExclusionGroupView }))
+            }
             excludedPageSize={preferences.pulseExclusionPageSize}
             onExcludedPageSizeChange={(size) =>
               setPreferences((previous) => ({ ...previous, pulseExclusionPageSize: size }))

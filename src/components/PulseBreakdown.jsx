@@ -8,7 +8,7 @@ import TransactionExplanations from './TransactionExplanations.jsx';
 import PulseMonthDialog from './PulseMonthDialog.jsx';
 
 export default function PulseBreakdown({
-  result, transactions, rate, t,
+  result, transactions, rate, t, groupView, onGroupViewChange,
   excludedPageSize, onExcludedPageSizeChange, exclusionSort, onExclusionSortChange,
 }) {
   const getEntries = useCallback(
@@ -144,6 +144,8 @@ export default function PulseBreakdown({
         {result.pulse.active && (
           <MonthlyBreakdown
             pulse={result.pulse}
+            groupView={groupView}
+            onGroupViewChange={onGroupViewChange}
             excludedPageSize={excludedPageSize}
             onExcludedPageSizeChange={onExcludedPageSizeChange}
             exclusionSort={exclusionSort}
@@ -247,11 +249,9 @@ function MonthlyRow({ period, open, t }) {
 }
 
 function MonthlyBreakdown({
-  pulse, t, excludedPageSize, onExcludedPageSizeChange, exclusionSort, onExclusionSortChange,
+  pulse, t, groupView, onGroupViewChange, excludedPageSize, onExcludedPageSizeChange, exclusionSort, onExclusionSortChange,
 }) {
   const [detail, setDetail] = useState(null);
-  // Only the display settings follow the user between groups and monthly dialogs.
-  const [groupView, setGroupView] = useState(null);
   const selected = pulse.periods.find(
     (period) => period.label === detail?.label,
   );
@@ -294,7 +294,7 @@ function MonthlyBreakdown({
             period={selected}
             initialExcluded={detail.excluded}
             groupView={groupView ?? { sort: exclusionSort, pageSize: excludedPageSize }}
-            onGroupViewChange={setGroupView}
+            onGroupViewChange={onGroupViewChange}
             excludedPageSize={excludedPageSize}
             onExcludedPageSizeChange={onExcludedPageSizeChange}
             sort={exclusionSort}

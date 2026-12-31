@@ -452,14 +452,18 @@ try {
     const exclusions = () => dialog().getByRole('navigation', { name: '每月未计入交易分页' });
     const size = () => exclusions().getByLabel('每页笔数');
     const search = () => dialog().getByRole('searchbox');
-    const checkPage = async (limit, current, count) => {
+    const openGroup = async () => {
+      await dialog().getByText('按未计入原因汇总').click();
+      await dialog().locator('.pulse-reason-totals li button').filter({ hasText: '非合资格支付渠道 · CNY' }).click();
+    };
+    const checkPage = async (limit, current, count, order = 'amountDesc') => {
       const start = (current - 1) * limit + 1;
       const end = Math.min(current * limit, count);
       await expect(size()).toHaveValue(String(limit));
       const total = count === 107 ? '5778.00' : '974.00';
       await expect(dialog().getByRole('region', { name: '全部匹配交易金额汇总' }))
         .toHaveText(`CNY消费 ${total}退款 0.00净额 ${total}`);
-      await expect(sort()).toHaveValue('amountDesc');
+      await expect(sort()).toHaveValue(order);
       await expect(exclusions()).toContainText(`第 ${current} / ${Math.ceil(count / limit)} 页`);
       await expect(exclusions()).toContainText(`第 ${start}–${end} 笔，共 ${count} 笔`);
       await expect(dialog().locator('tbody tr')).toHaveCount(end - start + 1);
@@ -468,13 +472,21 @@ try {
       }
     };
     await sort().selectOption('amountDesc');
-    for (const limit of [100, 50, 25]) {
+    for (const [limit, groupSize, groupSort] of [
+      [100, 50, 'amountAsc'], [50, 25, 'dateDesc'], [25, 100, 'original'],
+    ]) {
       await size().selectOption(String(limit));
       await search().fill('shop');
       await checkPage(limit, 1, 107);
       await exclusions().getByLabel('跳到页码').fill('2');
       await detailButton('跳转').click();
       await checkPage(limit, 2, 107);
+      await openGroup();
+      await size().selectOption(String(groupSize));
+      await sort().selectOption(groupSort);
+      await search().fill('shop');
+      await next();
+      await checkPage(groupSize, 2, 107, groupSort);
       await application.close();
       application = null;
       assert.deepEqual(await vaultBytes(), saved);
@@ -492,7 +504,20 @@ try {
       await detailButton('合资格 26 笔').click();
       await next();
       await detailButton('未计入 107 笔').click();
+      await search().fill('shop');
       await next();
+      await openGroup();
+      await checkPage(groupSize, 1, 107, groupSort);
+      await expect(search()).toHaveValue('');
+      await next();
+      await search().fill('shop 1');
+      await checkPage(groupSize, 1, 19, groupSort);
+      await detailButton('清空全部筛选').click();
+      await checkPage(groupSize, 1, 107, groupSort);
+      await detailButton('返回原因汇总').click();
+      await checkPage(limit, 2, 107);
+      await expect(dialog().locator('.pulse-reason-totals')).toHaveJSProperty('open', true);
+      await expect(search()).toHaveValue('shop');
       await search().fill('shop 1');
       await checkPage(limit, 1, 19);
       await expect(dialog().locator('tbody strong').last()).toHaveText('SHOP 1');
@@ -505,7 +530,7 @@ try {
       await checkPage(limit, 1, 107);
       assert.deepEqual(await rewards(), originalRewards);
       assert.deepEqual(await vaultBytes(), saved);
-      console.log(`PASS: Pulse exclusions retain size ${limit} and sort after restart, unlock and filtering. Eligible page, rewards and vault unchanged.`);
+      console.log(`PASS: Pulse exclusions retain outer size ${limit} and group ${groupSize}/${groupSort} after restart, unlock and filtering. Eligible page, rewards and vault unchanged.`);
     }
     await detailButton('关闭').click();
   }

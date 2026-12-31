@@ -191,3 +191,39 @@ it('Pulse 未计入交易每页笔数独立保存，旧配置和无效值回退�
     assert.equal(restored.recoveryBatchPageSize, 100);
   }
 });
+
+it('Pulse 分组只在本机保存有效排序和每页笔数，旧配置和无效配置沿用外层设置', () => {
+  let saved;
+  const storage = {
+    getItem: () => saved,
+    setItem: (_key, raw) => (saved = raw),
+  };
+  const outer = { pulseExclusionPageSize: 50, pulseExclusionSort: 'dateDesc' };
+  for (const sort of ['original', 'dateAsc', 'dateDesc', 'amountAsc', 'amountDesc']) {
+    for (const pageSize of [25, 50, 100]) {
+      const view = { sort, pageSize };
+      const input = {
+        ...outer,
+        pulseExclusionGroupView: { ...view, page: 3, query: 'private', last4: '0012' },
+      };
+      saved = JSON.stringify(input);
+      assert.deepEqual(readPreferences(storage).pulseExclusionGroupView, view);
+      savePreferences(input, storage);
+      assert.deepEqual(JSON.parse(saved).pulseExclusionGroupView, view);
+      const restored = readPreferences(storage);
+      assert.deepEqual(restored.pulseExclusionGroupView, view);
+      assert.equal(restored.pulseExclusionPageSize, 50);
+      assert.equal(restored.pulseExclusionSort, 'dateDesc');
+    }
+  }
+  for (const view of [
+    undefined, null, {}, { sort: 'dateAsc', pageSize: '50' },
+    { sort: 'unknown', pageSize: 100 }, { sort: 'amountDesc', pageSize: 75 },
+  ]) {
+    const input = { ...outer, pulseExclusionGroupView: view };
+    saved = JSON.stringify(input);
+    assert.equal(readPreferences(storage).pulseExclusionGroupView, undefined);
+    savePreferences(input, storage);
+    assert.equal(Object.hasOwn(JSON.parse(saved), 'pulseExclusionGroupView'), false);
+  }
+});

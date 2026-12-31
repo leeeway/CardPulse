@@ -15,6 +15,13 @@ const normalizeTransactionPageSize = (size) =>
 const normalizeTransactionSort = (sort) =>
   Object.values(TRANSACTION_SORT).includes(sort) ? sort : TRANSACTION_SORT.ORIGINAL;
 
+// Missing or invalid group settings inherit the monthly view until the first explicit choice.
+function groupPreferences(view) {
+  if (!TRANSACTION_PAGE_SIZES.includes(view?.pageSize) ||
+      !Object.values(TRANSACTION_SORT).includes(view?.sort)) return {};
+  return { pulseExclusionGroupView: { sort: view.sort, pageSize: view.pageSize } };
+}
+
 export function readPreferences(
   storage,
   language = globalThis.navigator?.language || '',
@@ -42,6 +49,7 @@ export function readPreferences(
       idleLockMinutes: IDLE_LOCK_MINUTES.includes(value?.idleLockMinutes)
         ? value.idleLockMinutes
         : defaults.idleLockMinutes,
+      ...groupPreferences(value?.pulseExclusionGroupView),
       pulseExclusionPageSize: normalizeTransactionPageSize(value?.pulseExclusionPageSize),
       macPulsePageSize: normalizeTransactionPageSize(value?.macPulsePageSize),
       recoveryBatchPageSize: normalizeTransactionPageSize(value?.recoveryBatchPageSize),
@@ -68,6 +76,7 @@ export function savePreferences(preferences, storage) {
         idleLockMinutes: IDLE_LOCK_MINUTES.includes(preferences.idleLockMinutes)
           ? preferences.idleLockMinutes
           : 0,
+        ...groupPreferences(preferences.pulseExclusionGroupView),
         pulseExclusionPageSize: normalizeTransactionPageSize(preferences.pulseExclusionPageSize),
         macPulsePageSize: normalizeTransactionPageSize(preferences.macPulsePageSize),
         recoveryBatchPageSize: normalizeTransactionPageSize(preferences.recoveryBatchPageSize),
