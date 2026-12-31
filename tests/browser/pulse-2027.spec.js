@@ -337,7 +337,7 @@ test('Pulse monthly exclusions remain accessible without qualifying spend and ke
   await expect(rows).toHaveCount(25);
 });
 
-async function openMonthlyFilterFixture(page, extraRows = []) {
+async function openMonthlyFilterFixture(page, extraRows = [], categorized = []) {
   await page.clock.setFixedTime(new Date('2027-03-01T04:00:00Z'));
   await page.setViewportSize({ width: 680, height: 600 });
   await page.goto('/');
@@ -362,7 +362,7 @@ async function openMonthlyFilterFixture(page, extraRows = []) {
         '2027-02-16,2027-01-31,BAKERY LATE,12,CNY,debit,applePay,1234',
         '2027-02-01,,CAFE FEB,12,CNY,debit,exclude,',
         ...extraRows,
-      ].join('\n'),
+      ].map((line, i) => line + (i === 0 ? ',category' : ',')).concat(categorized).join('\n'),
     ),
   });
   await confirmStatementImport(page);
@@ -1506,7 +1506,7 @@ test('Group original amount bounds narrow card counts, totals and exports withou
 });
 
 test('Clear all group filters restores only the parent scope and retains independent view settings', async ({ page }) => {
-  const { dialog, click, rows, search, rewardSnapshot } = await openMonthlyFilterFixture(page, [
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
     ...Array.from({ length: 51 }, (_, i) =>
       `2027-01-08,,CAFE EAST ${i + 1},10,HKD,debit,exclude,0012`),
     '2027-01-09,,CAFE EAST RETURN,5,HKD,credit,exclude,0012',
@@ -1549,7 +1549,29 @@ test('Clear all group filters restores only the parent scope and retains indepen
   await click('下一页');
   await expect(dialog).toContainText('第 51–52 笔，共 52 笔');
   await expect(totals).toHaveText('HKD消费 510.00退款 -5.00净额 505.00');
+  const type = dialog.getByLabel('交易类型');
+  await expect(type.locator('option')).toHaveText([
+    '全部类型 · 52 笔', '消费 · 51 笔', '退款 · 1 笔', '还款 · 0 笔', '费用 · 0 笔',
+  ]);
+  await type.selectOption('spend');
+  await expect(dialog).toContainText('第 1–50 笔，共 51 笔');
+  await expect(totals).toHaveText('HKD消费 510.00退款 0.00净额 510.00');
+  await expect(card.locator('option').first()).toHaveText('全部卡片 · 52 笔');
+  await click('下一页');
+  const lines = await download(dialog.getByRole('button', { name: '导出未计入交易 CSV' }));
+  expect(lines).toHaveLength(51);
+  for (let i = 0; i < 51; i++) expect(lines[i]).toContain(`"0012","CAFE EAST ${i + 1}"`);
+  expect(await download(dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' }))).toEqual([
+    '"2027-01","HKD","51","51","0","0","0","510.00","0.00","510.00"',
+  ]);
+  await expect(dialog).toContainText('第 51–51 笔，共 51 笔');
+  await type.selectOption('credit');
+  await expect(rows).toContainText('CAFE EAST RETURN');
+  await expect(totals).toHaveText('HKD消费 0.00退款 -5.00净额 -5.00');
+  await expect(sort).toHaveValue('amountAsc');
+  await expect(size).toHaveValue('50');
   await reset.click();
+  await expect(type).toHaveValue('all');
   await expect(reset).toBeDisabled();
   for (const field of [query, from, to, min, max]) await expect(field).toHaveValue('');
   await expect(card).toHaveValue('all');
@@ -1666,6 +1688,38 @@ test('Pulse remembers group sort and page size across visits without restoring g
   await dialog.getByText('按未计入原因汇总').click();
   await group('CNY').click();
   await first(100, 'amountAsc', 1);
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});
+
+test('Group repayment and fee filters count rows without adding to spend or refunds', async ({ page }) => {
+  const { dialog, click, rows, download, rewardSnapshot } = await openMonthlyFilterFixture(page, [], [
+    '2027-01-07,,PAYMENT,500,CNY,credit,standard,1234,repayment',
+    '2027-01-08,,CHARGE,10,CNY,debit,standard,1234,fee',
+  ]);
+  const before = await rewardSnapshot();
+  await click('未计入 31 笔');
+  await dialog.getByText('按未计入原因汇总').click();
+  const type = dialog.getByLabel('交易类型');
+  const summary = dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' });
+  for (const [reason, category, merchant, counts] of [
+    ['还款', 'repayment', 'PAYMENT', '"1","0"'],
+    ['费用 / 利息', 'fee', 'CHARGE', '"0","1"'],
+  ]) {
+    await dialog.locator('.pulse-reason-totals li button').filter({ hasText: reason + ' · CNY' }).click();
+    await expect(type).toHaveValue('all');
+    await expect(type.locator('option[value="' + category + '"]')).toContainText('1 笔');
+    await type.selectOption('spend');
+    await expect(summary).toBeDisabled();
+    await expect(dialog).toContainText('组内匹配 0 笔');
+    await type.selectOption(category);
+    await expect(rows).toContainText(merchant);
+    expect(await download(summary)).toEqual([
+      `"2027-01","CNY","1","0","0",${counts},"0.00","0.00","0.00"`,
+    ]);
+    await click('返回原因汇总');
+    await expect(dialog.locator('.pulse-reason-totals')).toHaveJSProperty('open', true);
+  }
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });

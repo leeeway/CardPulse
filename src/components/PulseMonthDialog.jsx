@@ -28,7 +28,9 @@ const SORT_LABELS = {
   [TRANSACTION_SORT.AMOUNT_ASC]: '原币金额（升序）',
   [TRANSACTION_SORT.AMOUNT_DESC]: '原币金额（降序）',
 };
+const CATEGORY_LABELS = { spend: '消费', credit: '退款', repayment: '还款', fee: '费用' };
 const DEFAULT_GROUP_FILTERS = {
+  category: 'all',
   query: '',
   from: '',
   to: '',
@@ -261,13 +263,13 @@ export default function PulseMonthDialog({
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
   // Apply group filters to the monthly matches so clearing them never widens the parent scope.
-  const { query, from, to, last4, minimum, maximum } = group ?? DEFAULT_GROUP_FILTERS;
+  const { query, from, to, last4, category, minimum, maximum } = group ?? DEFAULT_GROUP_FILTERS;
   const groupOpen = group !== null;
   const groupResults = useMemo(
     () => groupOpen
-      ? filterMonthlyExclusions(results.rows, { query, from, to, last4, minimum, maximum })
+      ? filterMonthlyExclusions(results.rows, { query, from, to, last4, category, minimum, maximum })
       : results,
-    [results, groupOpen, query, from, to, last4, minimum, maximum],
+    [results, groupOpen, query, from, to, last4, category, minimum, maximum],
   );
   const matchedRows = groupResults.rows;
   const totals = useMemo(
@@ -431,6 +433,23 @@ export default function PulseMonthDialog({
                 </button>
               </div>
               <div className="pulse-group-filters">
+                <label className="field">
+                  <span>{t('交易类型')}</span>
+                  <select
+                    aria-label={t('交易类型')}
+                    value={category}
+                    onChange={(event) => changePage(0, { category: event.target.value })}
+                  >
+                    <option value="all">
+                      {t('全部类型')} · {t('{count} 笔', { count: exclusionCount(groupResults) })}
+                    </option>
+                    {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {t(label)} · {t('{count} 笔', { count: groupResults.counts[key] })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
                 <CardSuffixFilter
                   last4={last4}
                   results={groupResults}

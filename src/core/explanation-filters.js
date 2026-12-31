@@ -47,6 +47,10 @@ const exclusionComparators = {
   amountDesc: (a, b) => compareValues(b.amount, a.amount),
 };
 
+function emptyCategoryCounts() {
+  return { spend: 0, credit: 0, repayment: 0, fee: 0 };
+}
+
 export function filterMonthlyExclusions(
   entries = [],
   {
@@ -55,6 +59,7 @@ export function filterMonthlyExclusions(
     from = '',
     to = '',
     last4 = 'all',
+    category = 'all',
     currency = '',
     minimum = '',
     maximum = '',
@@ -69,6 +74,7 @@ export function filterMonthlyExclusions(
   const matchesAmount = currencyAmountMatcher(currency, min, max);
   const reasonCounts = new Map();
   const cardCounts = new Map();
+  const counts = emptyCategoryCounts();
   let cardTotal = 0;
   const rows = [];
   let total = 0;
@@ -89,11 +95,15 @@ export function filterMonthlyExclusions(
       continue;
     // Each selector counts matches for all filters except itself.
     const matchesReason = reason === 'all' || reason === key;
+    const matchesCard = last4 === 'all' || last4 === suffix;
+    const type = categoryForTransaction(entry.transaction);
+    if (matchesReason && matchesCard && Object.hasOwn(counts, type)) counts[type]++;
+    if (category !== 'all' && category !== type) continue;
     if (matchesReason) {
       cardCounts.set(suffix, cardCounts.get(suffix) + 1);
       cardTotal++;
     }
-    if (last4 !== 'all' && last4 !== suffix) continue;
+    if (!matchesCard) continue;
     reasonCounts.set(key, reasonCounts.get(key) + 1);
     total++;
     if (matchesReason) rows.push(entry);
@@ -105,6 +115,7 @@ export function filterMonthlyExclusions(
     rows,
     reasonCounts,
     total,
+    counts,
     cardCounts,
     cardTotal,
     dateError,
@@ -120,7 +131,7 @@ export function summarizeMonthlyExclusions(entries) {
     if (!totals.has(currency)) {
       totals.set(currency, {
         currency, spend: 0n, refunds: 0n, net: 0n,
-        counts: { spend: 0, credit: 0, repayment: 0, fee: 0 },
+        counts: emptyCategoryCounts(),
       });
     }
     const row = totals.get(currency);

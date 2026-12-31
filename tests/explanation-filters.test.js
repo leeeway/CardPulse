@@ -301,3 +301,26 @@ it('sums signed original amounts per currency and ignores fees and repayments', 
   ]);
   assert.deepEqual(summarizeMonthlyExclusions([]), []);
 });
+
+it('组内类型和卡片分别按其他筛选条件计数，兼容未标分类的消费与退款', () => {
+  const rows = [
+    ['0012', 'debit'], ['0012', 'credit'], ['0012', 'credit', 'repayment'],
+    ['0012', 'debit', 'fee'], ['2222', 'credit'], ['2222', 'debit'],
+  ].map(([last4, direction, category]) => ({
+    reason: 'excluded', day: '2027-01-08',
+    transaction: { last4, direction, category, description: 'CAFE', amount: '10.00', currency: 'HKD' },
+  }));
+  const filters = { last4: '0012', query: 'cafe', minimum: '10', maximum: '10' };
+  for (const [i, category] of ['spend', 'credit', 'repayment', 'fee'].entries()) {
+    const result = filterMonthlyExclusions(rows, { ...filters, category });
+    assert.deepEqual(result.rows, [rows[i]]);
+    assert.deepEqual(result.counts, { spend: 1, credit: 1, repayment: 1, fee: 1 });
+    assert.equal(result.cardCounts.get('0012'), 1);
+    assert.equal(result.cardCounts.get('2222'), i < 2 ? 1 : 0);
+  }
+  for (const change of [{ query: 'other' }, { from: '2027-01-09' }, { minimum: '11' }]) {
+    const result = filterMonthlyExclusions(rows, { ...filters, ...change });
+    assert.deepEqual(result.counts, { spend: 0, credit: 0, repayment: 0, fee: 0 });
+    assert.equal(result.rows.length, 0);
+  }
+});
