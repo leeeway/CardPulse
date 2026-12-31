@@ -1,7 +1,11 @@
 import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { translate } from '../src/core/i18n.js';
-import { summarizeMonthlyExclusions, summarizeMonthlyExclusionsByReason } from '../src/core/explanation-filters.js';
+import {
+  summarizeMonthlyExclusions,
+  summarizeMonthlyExclusionsByChannel,
+  summarizeMonthlyExclusionsByReason,
+} from '../src/core/explanation-filters.js';
 import { exportMonthlyExclusionTotalsCsv, exportMonthlyExclusionsCsv } from '../src/core/monthly-exclusions-csv.js';
 import { toScaledBigInt } from '../src/core/rewards.js';
 
@@ -74,5 +78,32 @@ it('groups by reason and original currency, independent of details and transacti
     '"2027-03","入賬逾期","CNY","2","1","1","0","0","15.01","-5.02","9.99"',
     '"2027-03","入賬逾期","HKD","1","0","1","0","0","0.00","-8.01","-8.01"',
     '"2027-03","還款","CNY","1","0","0","1","0","0.00","0.00","0.00"',
+  ]);
+});
+
+it('channel totals keep currencies separate, merge uncertain channels and count repayments and fees only', () => {
+  const entry = (channel, currency, category, amount) => ({
+    transaction: { channel, currency, category, description: 'PRIVATE', last4: '9999' },
+    amount: toScaledBigInt(amount),
+  });
+  const online = { key: 'online' };
+  const rows = [
+    entry(online, 'HKD', 'spend', '10.01'),
+    entry(online, 'HKD', 'credit', '-10.02'),
+    entry(online, 'CNY', 'spend', '15.03'),
+    entry(online, 'HKD', 'fee', '42.20'),
+    entry(online, 'HKD', 'repayment', '-500'),
+    entry({ ...online, uncertain: true }, 'HKD', 'credit', '-2.00'),
+    entry(undefined, 'HKD', 'spend', '3.00'),
+  ];
+  const totals = summarizeMonthlyExclusionsByChannel(rows);
+  assert.deepEqual(totals, summarizeMonthlyExclusionsByChannel([...rows].reverse()));
+  assert.deepEqual(summarizeMonthlyExclusionsByChannel([]), []);
+  const csv = exportMonthlyExclusionTotalsCsv('2027-03', totals, translate.bind(null, 'zh-TW'), { byChannel: true });
+  assert.deepEqual(csv.split('\r\n'), [
+    '\uFEFF"月份","支付渠道","幣種","符合筆數","消費筆數","退款筆數","還款筆數","費用筆數","消費","退款","淨額"',
+    '"2027-03","網上簽賬","CNY","1","1","0","0","0","15.03","0.00","15.03"',
+    '"2027-03","網上簽賬","HKD","4","1","1","1","1","10.01","-10.02","-0.01"',
+    '"2027-03","待確認渠道","HKD","2","1","1","0","0","3.00","-2.00","1.00"',
   ]);
 });

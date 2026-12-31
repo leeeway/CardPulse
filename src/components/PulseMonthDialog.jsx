@@ -6,6 +6,7 @@ import {
   cardSuffix,
   exclusionChannel,
   exclusionReasonLabel,
+  summarizeMonthlyExclusionsByChannel,
   summarizeMonthlyExclusionsByReason,
   exclusionCount,
   filterMonthlyExclusions,
@@ -227,6 +228,52 @@ function ReasonTotals({ entries, month, onSelect, returnTo, t }) {
               <strong>{t('净额')} {money(row.net)}</strong>
               <ChevronRight size={14} aria-hidden="true" />
             </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function ChannelTotals({ entries, month, reason, t }) {
+  const totals = useMemo(() => summarizeMonthlyExclusionsByChannel(entries), [entries]);
+  const exportTotals = () => {
+    const rows = totals.map((row) => ({ ...row, reason }));
+    download(
+      exportMonthlyExclusionTotalsCsv(month, rows, t, { byReason: true, byChannel: true }),
+      `CardPulse_Pulse_${month}_excluded_by_channel.csv`,
+      'text/csv;charset=utf-8;',
+    );
+  };
+  return (
+    <details className="pulse-channel-totals">
+      <summary>{t('按支付渠道汇总')}</summary>
+      <button
+        type="button"
+        className="btn btn-secondary"
+        disabled={!totals.length}
+        onClick={exportTotals}
+      >
+        <Download size={14} aria-hidden="true" />
+        {t('导出渠道汇总 CSV')}
+      </button>
+      <ul aria-live="polite">
+        {totals.map((row) => (
+          <li key={row.channel + ':' + row.currency}>
+            <div className="pulse-channel-title">
+              <strong>{t(channelText(row.channel))} · {row.currency}</strong>
+              <span>{t('{count} 笔', { count: exclusionCount(row) })}</span>
+            </div>
+            <div className="pulse-channel-amounts">
+              <span>{t('消费')} {money(row.spend)}</span>
+              <span>{t('退款')} {money(row.refunds)}</span>
+              <strong>{t('净额')} {money(row.net)}</strong>
+            </div>
+            <div className="pulse-channel-counts muted">
+              {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
+                <span key={key}>{t(label)} {t('{count} 笔', { count: row.counts[key] })}</span>
+              ))}
+            </div>
           </li>
         ))}
       </ul>
@@ -580,6 +627,9 @@ export default function PulseMonthDialog({
         ref={scroller}
         tabIndex={0}
       >
+        {inGroup && (
+          <ChannelTotals entries={entries} month={period.label} reason={group.reason} t={t} />
+        )}
         {excluded && !inGroup && (
           <ReasonTotals entries={entries} month={period.label} onSelect={openGroup} returnTo={returnTo} t={t} />
         )}

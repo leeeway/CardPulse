@@ -1814,3 +1814,80 @@ test('Group payment channels combine with type, card, dates, amount and search a
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Channel totals cover every filtered group page and export without changing the monthly view', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
+    ...Array.from({ length: 26 }, (_, i) =>
+      `2027-01-08,,CAFE EAST ${i + 1},10,HKD,debit,applePay,0012`),
+    '2027-01-09,,CAFE EAST RETURN,5,HKD,credit,applePay,0012',
+    '2027-01-09,,CAFE EAST WEB,7,HKD,debit,online,0012',
+    '2027-01-09,,CAFE EAST UNKNOWN,6,HKD,credit,,0012',
+    '2027-01-09,,CAFE EAST OTHER,5,HKD,credit,online,2222',
+    '2027-01-09,,CAFE WEST,8,HKD,debit,standard,0012',
+    '2027-01-07,,CAFE EAST EARLY,8,HKD,debit,standard,0012',
+    '2027-01-09,,CAFE EAST HIGH,11,HKD,debit,standard,0012',
+    '2027-01-09,,BAKERY EAST,9,HKD,debit,standard,0012',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 63 笔');
+  await search.fill('cafe');
+  const sort = dialog.getByLabel('排序');
+  await sort.selectOption('amountDesc');
+  await click('下一页');
+  const original = await rows.allTextContents();
+  await dialog.getByText('按未计入原因汇总').click();
+  const group = dialog.locator('.pulse-reason-totals li button').filter({ hasText: '未标记澳门币消费 · HKD' });
+  await group.click();
+  await dialog.getByText('按支付渠道汇总', { exact: true }).click();
+  const channels = dialog.locator('.pulse-channel-totals li');
+  const csv = dialog.getByRole('button', { name: '导出渠道汇总 CSV' });
+  await expect(channels).toHaveCount(4);
+  await dialog.getByRole('searchbox').fill('east');
+  await dialog.getByLabel('交易起始日期').fill('2027-01-08');
+  await dialog.getByLabel('交易截止日期').fill('2027-01-09');
+  await dialog.getByLabel('最低金额').fill('5');
+  await dialog.getByLabel('最高金额').fill('10');
+  await dialog.getByLabel('卡号末四位').selectOption('0012');
+  await expect(channels).toHaveText([
+    'Apple Pay · HKD27 笔消费 260.00退款 -5.00净额 255.00消费 26 笔退款 1 笔还款 0 笔费用 0 笔',
+    '网上签账 · HKD1 笔消费 7.00退款 0.00净额 7.00消费 1 笔退款 0 笔还款 0 笔费用 0 笔',
+    '待确认渠道 · HKD1 笔消费 0.00退款 -6.00净额 -6.00消费 0 笔退款 1 笔还款 0 笔费用 0 笔',
+  ]);
+  const expected = [
+    '"2027-01","未标记澳门币消费","Apple Pay","HKD","27","26","1","0","0","260.00","-5.00","255.00"',
+    '"2027-01","未标记澳门币消费","网上签账","HKD","1","1","0","0","0","7.00","0.00","7.00"',
+    '"2027-01","未标记澳门币消费","待确认渠道","HKD","1","0","1","0","0","0.00","-6.00","-6.00"',
+  ];
+  expect(await download(csv)).toEqual(expected);
+  await sort.selectOption('amountAsc');
+  await click('下一页');
+  const lastPage = await rows.allTextContents();
+  expect(await download(csv)).toEqual(expected);
+  await expect(dialog).toContainText('第 26–29 笔，共 29 笔');
+  expect(await rows.allTextContents()).toEqual(lastPage);
+  await dialog.getByLabel('交易类型').selectOption('credit');
+  await expect(channels).toHaveCount(2);
+  await expect(channels.first()).toContainText('净额 -5.00');
+  await dialog.getByLabel('支付渠道', { exact: true }).selectOption('unknown');
+  await expect(channels).toHaveCount(1);
+  expect(await download(csv)).toEqual([expected[2]]);
+  await dialog.getByLabel('交易类型').selectOption('spend');
+  await expect(channels).toHaveCount(0);
+  await expect(csv).toBeDisabled();
+  await click('清空全部筛选');
+  await expect(channels).toHaveCount(4);
+  await expect(csv).toBeEnabled();
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await dialog.locator('.pulse-month-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await click('返回原因汇总');
+  await expect(group).toBeFocused();
+  await expect(search).toHaveValue('cafe');
+  await expect(sort).toHaveValue('amountDesc');
+  await expect(dialog).toContainText('第 26–50 笔，共 60 笔');
+  expect(await rows.allTextContents()).toEqual(original);
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

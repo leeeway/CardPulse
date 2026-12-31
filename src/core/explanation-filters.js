@@ -189,14 +189,23 @@ export function exclusionCount({ counts }) {
   return counts.spend + counts.credit + counts.repayment + counts.fee;
 }
 
-export function summarizeMonthlyExclusionsByReason(entries) {
+function summarizeGroups(entries, field, getKey) {
   const groups = new Map();
   for (const entry of entries) {
-    if (!groups.has(entry.reason)) groups.set(entry.reason, []);
-    groups.get(entry.reason).push(entry);
+    const key = getKey(entry);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(entry);
   }
   // Keep group order independent of the transaction list's sort order.
-  return [...groups.keys()].sort().flatMap((reason) =>
-    summarizeMonthlyExclusions(groups.get(reason)).map((row) => ({ ...row, reason })),
+  return [...groups.keys()].sort().flatMap((key) =>
+    summarizeMonthlyExclusions(groups.get(key)).map((row) => ({ ...row, [field]: key })),
   );
+}
+
+export function summarizeMonthlyExclusionsByReason(entries) {
+  return summarizeGroups(entries, 'reason', (entry) => entry.reason);
+}
+
+export function summarizeMonthlyExclusionsByChannel(entries) {
+  return summarizeGroups(entries, 'channel', (entry) => exclusionChannel(entry.transaction));
 }

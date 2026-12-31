@@ -30,9 +30,10 @@ export function exportMonthlyExclusionsCsv(entries, t) {
   return '\uFEFF' + lines.join('\r\n');
 }
 
-export function exportMonthlyExclusionTotalsCsv(month, totals, t, { byReason = false } = {}) {
+export function exportMonthlyExclusionTotalsCsv(month, totals, t, { byReason = false, byChannel = false } = {}) {
   const headers = [
-    '月份', ...(byReason ? ['未计入原因'] : []), '币种', '匹配笔数', '消费笔数', '退款笔数', '还款笔数', '费用笔数',
+    '月份', ...(byReason ? ['未计入原因'] : []), ...(byChannel ? ['支付渠道'] : []),
+    '币种', '匹配笔数', '消费笔数', '退款笔数', '还款笔数', '费用笔数',
     '消费', '退款', '净额',
   ];
   const lines = [headers.map((header) => escapeCsvCell(t(header))).join(',')];
@@ -42,6 +43,7 @@ export function exportMonthlyExclusionTotalsCsv(month, totals, t, { byReason = f
     lines.push([
       escapeCsvCell(month),
       ...(byReason ? [escapeCsvCell(t(exclusionReasonLabel(row.reason)))] : []),
+      ...(byChannel ? [escapeCsvCell(t(channelText(row.channel)))] : []),
       escapeCsvCell(currency),
       ...[count, counts.spend, counts.credit, counts.repayment, counts.fee].map(escapeCsvCell),
       ...[spend, refunds, net].map((value) => `"${fromScaledBigInt(value)}"`),
