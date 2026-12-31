@@ -1,4 +1,4 @@
-import { cardSuffix, exclusionCount, exclusionReasonLabel } from './explanation-filters.js';
+import { cardSuffix, exclusionChannel, exclusionCount, exclusionReasonLabel } from './explanation-filters.js';
 import { channelText } from './i18n.js';
 import { fromScaledBigInt, MONTHLY_EXCLUSIONS } from './rewards.js';
 import { escapeCsvCell } from './safe-csv.js';
@@ -19,7 +19,7 @@ export function exportMonthlyExclusionsCsv(entries, t) {
       cell(tx.day),
       cell(suffix === 'missing' ? '' : suffix),
       cell(tx.description),
-      cell(t(tx.channel?.uncertain ? '待确认渠道' : channelText(tx.channel?.key))),
+      cell(t(channelText(exclusionChannel(tx)))),
       cell(tx.currency),
       // Only the computed fixed-point number bypasses text escaping.
       `"${fromScaledBigInt(amount)}"`,

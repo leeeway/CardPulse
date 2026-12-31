@@ -1723,3 +1723,94 @@ test('Group repayment and fee filters count rows without adding to spend or refu
   await click('关闭');
   expect(await rewardSnapshot()).toEqual(before);
 });
+
+test('Group payment channels combine with type, card, dates, amount and search across both CSVs', async ({ page }) => {
+  const { dialog, click, rows, search, rewardSnapshot, download } = await openMonthlyFilterFixture(page, [
+    ...Array.from({ length: 51 }, (_, i) =>
+      `2027-01-08,,CAFE EAST ${i + 1},10,HKD,debit,applePay,0012`),
+    '2027-01-09,,CAFE EAST RETURN,5,HKD,credit,applePay,0012',
+    '2027-01-09,,CAFE EAST WEB,7,HKD,debit,online,0012',
+    '2027-01-09,,CAFE EAST UNKNOWN,6,HKD,debit,,0012',
+    '2027-01-09,,CAFE EAST OTHER,5,HKD,credit,online,2222',
+    '2027-01-09,,CAFE WEST,8,HKD,debit,standard,0012',
+    '2027-01-07,,CAFE EAST EARLY,8,HKD,debit,standard,0012',
+    '2027-01-09,,CAFE EAST HIGH,11,HKD,debit,standard,0012',
+  ]);
+  const before = await rewardSnapshot();
+  await click('下一页');
+  await click('未计入 87 笔');
+  await search.fill('cafe');
+  const sort = dialog.getByLabel('排序');
+  const size = dialog.getByLabel('每页笔数');
+  await sort.selectOption('amountDesc');
+  await click('下一页');
+  const original = await rows.allTextContents();
+  await dialog.getByText('按未计入原因汇总').click();
+  const group = dialog.locator('.pulse-reason-totals li button').filter({ hasText: '未标记澳门币消费 · HKD' });
+  await group.click();
+  const channel = dialog.getByLabel('支付渠道', { exact: true });
+  const type = dialog.getByLabel('交易类型');
+  const card = dialog.getByLabel('卡号末四位');
+  const totals = dialog.getByRole('region', { name: '全部匹配交易金额汇总' });
+  const detail = dialog.getByRole('button', { name: '导出未计入交易 CSV' });
+  const summary = dialog.getByRole('button', { name: '导出未计入交易汇总 CSV' });
+  await size.selectOption('50');
+  await sort.selectOption('amountAsc');
+  await dialog.getByRole('searchbox').fill('east');
+  await dialog.getByLabel('交易起始日期').fill('2027-01-08');
+  await dialog.getByLabel('交易截止日期').fill('2027-01-09');
+  await dialog.getByLabel('最低金额').fill('5');
+  await dialog.getByLabel('最高金额').fill('10');
+  await card.selectOption('0012');
+  const count = key => channel.locator(`option[value="${key}"]`);
+  await expect(count('all')).toHaveText('全部渠道 · 54 笔');
+  await expect(count('applePay')).toHaveText('Apple Pay · 52 笔');
+  await expect(count('online')).toHaveText('网上签账 · 1 笔');
+  await expect(count('unknown')).toHaveText('待确认渠道 · 1 笔');
+  await expect(count('standard')).toHaveText('普通支付 · 0 笔');
+  await click('下一页');
+  await channel.selectOption('applePay');
+  await expect(dialog).toContainText('第 1–50 笔，共 52 笔');
+  await expect(type.locator('option')).toHaveText([
+    '全部类型 · 52 笔', '消费 · 51 笔', '退款 · 1 笔', '还款 · 0 笔', '费用 · 0 笔',
+  ]);
+  await expect(totals).toHaveText('HKD消费 510.00退款 -5.00净额 505.00');
+  await type.selectOption('spend');
+  await expect(count('applePay')).toHaveText('Apple Pay · 51 笔');
+  await expect(count('all')).toHaveText('全部渠道 · 53 笔');
+  await click('下一页');
+  const lines = await download(detail);
+  expect(lines).toHaveLength(51);
+  for (let i = 0; i < 51; i++) expect(lines[i]).toContain(`"CAFE EAST ${i + 1}","Apple Pay"`);
+  expect(await download(summary)).toEqual([
+    '"2027-01","HKD","51","51","0","0","0","510.00","0.00","510.00"',
+  ]);
+  await expect(dialog).toContainText('第 51–51 笔，共 51 笔');
+  await channel.selectOption('online');
+  await expect(type).toHaveValue('spend');
+  await expect(type.locator('option[value="credit"]')).toHaveText('退款 · 0 笔');
+  await expect(totals).toHaveText('HKD消费 7.00退款 0.00净额 7.00');
+  await channel.selectOption('standard');
+  await expect(detail).toBeDisabled();
+  await expect(summary).toBeDisabled();
+  await channel.selectOption('unknown');
+  await expect(rows).toContainText('CAFE EAST UNKNOWN');
+  expect((await download(detail))[0]).toContain('"待确认渠道"');
+  await expect(sort).toHaveValue('amountAsc');
+  await expect(size).toHaveValue('50');
+  await click('返回原因汇总');
+  await expect(group).toBeFocused();
+  await expect(search).toHaveValue('cafe');
+  await expect(sort).toHaveValue('amountDesc');
+  await expect(size).toHaveValue('25');
+  expect(await rows.allTextContents()).toEqual(original);
+  await group.click();
+  await channel.selectOption('online');
+  await click('清空全部筛选');
+  await expect(channel).toHaveValue('all');
+  await expect(dialog).toContainText('第 1–50 笔，共 58 笔');
+  await click('合资格 26 笔');
+  await expect(rows).toContainText('CAFE PAY 26');
+  await click('关闭');
+  expect(await rewardSnapshot()).toEqual(before);
+});

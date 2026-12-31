@@ -324,3 +324,29 @@ it('组内类型和卡片分别按其他筛选条件计数，兼容未标分类�
     assert.equal(result.rows.length, 0);
   }
 });
+
+it('支付渠道、类型和卡号的选项笔数只忽略自身条件，未确认渠道单独统计', () => {
+  const rows = [
+    ['0012', 'spend', { key: 'standard' }],
+    ['0012', 'credit', { key: 'standard' }],
+    ['0012', 'spend', { key: 'standard', uncertain: true }],
+    ['0012', 'spend', undefined],
+    ['0012', 'fee', { key: 'online' }],
+    ['2222', 'spend', { key: 'standard' }],
+  ].map(([last4, category, channel]) => ({
+    reason: 'hkd', day: '2027-01-03', transaction: { last4, category, channel },
+  }));
+  const filters = { channel: 'standard', category: 'spend', last4: '0012' };
+  const result = filterMonthlyExclusions(rows, filters);
+  assert.deepEqual(result.rows, [rows[0]]);
+  assert.equal(result.channelTotal, 3);
+  assert.deepEqual(Object.fromEntries(result.channelCounts), { standard: 1, unknown: 2, online: 0 });
+  assert.deepEqual(result.counts, { spend: 1, credit: 1, repayment: 0, fee: 0 });
+  assert.equal(result.cardTotal, 2);
+  assert.equal(result.cardCounts.get('2222'), 1);
+  const unknown = filterMonthlyExclusions(rows, { ...filters, channel: 'unknown' });
+  assert.deepEqual(unknown.rows, rows.slice(2, 4));
+  const invalid = filterMonthlyExclusions(rows, { ...filters, minimum: '10', maximum: '5' });
+  assert.equal(invalid.channelTotal, 0);
+  assert.deepEqual([...invalid.channelCounts.values()], [0, 0, 0]);
+});

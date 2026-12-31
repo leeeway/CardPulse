@@ -4,6 +4,7 @@ import { download } from '../download.js';
 import { exportMonthlyExclusionsCsv, exportMonthlyExclusionTotalsCsv } from '../core/monthly-exclusions-csv.js';
 import {
   cardSuffix,
+  exclusionChannel,
   exclusionReasonLabel,
   summarizeMonthlyExclusionsByReason,
   exclusionCount,
@@ -31,6 +32,7 @@ const SORT_LABELS = {
 const CATEGORY_LABELS = { spend: '消费', credit: '退款', repayment: '还款', fee: '费用' };
 const DEFAULT_GROUP_FILTERS = {
   category: 'all',
+  channel: 'all',
   query: '',
   from: '',
   to: '',
@@ -48,26 +50,36 @@ function hasActiveFilters(values, defaults) {
   return Object.keys(defaults).some((key) => values[key] !== defaults[key]);
 }
 
-function CardSuffixFilter({ last4, results, onChange, t }) {
+function CountFilter({ label, value, allLabel, total, counts, optionLabel, onChange, t }) {
   return (
     <label className="field">
-      <span>{t('卡号末四位')}</span>
-      <select
-        aria-label={t('卡号末四位')}
-        value={last4}
-        onChange={(event) => onChange(event.target.value)}
-      >
+      <span>{t(label)}</span>
+      <select aria-label={t(label)} value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="all">
-          {t('全部卡片')} · {t('{count} 笔', { count: results.cardTotal })}
+          {t(allLabel)} · {t('{count} 笔', { count: total })}
         </option>
-        {Array.from(results.cardCounts, ([suffix, count]) => (
-          <option key={suffix} value={suffix}>
-            {suffix === 'missing' ? t('末四位未记录') : suffix} ·{' '}
-            {t('{count} 笔', { count })}
+        {Array.from(counts, ([key, count]) => (
+          <option key={key} value={key}>
+            {optionLabel(key)} · {t('{count} 笔', { count })}
           </option>
         ))}
       </select>
     </label>
+  );
+}
+
+function CardSuffixFilter({ last4, results, onChange, t }) {
+  return (
+    <CountFilter
+      label="卡号末四位"
+      value={last4}
+      allLabel="全部卡片"
+      total={results.cardTotal}
+      counts={results.cardCounts}
+      optionLabel={(suffix) => suffix === 'missing' ? t('末四位未记录') : suffix}
+      onChange={onChange}
+      t={t}
+    />
   );
 }
 
@@ -263,13 +275,13 @@ export default function PulseMonthDialog({
     [period.excludedEntries, filters, activeReason, activeCurrency, activeSort],
   );
   // Apply group filters to the monthly matches so clearing them never widens the parent scope.
-  const { query, from, to, last4, category, minimum, maximum } = group ?? DEFAULT_GROUP_FILTERS;
+  const { query, from, to, last4, category, channel, minimum, maximum } = group ?? DEFAULT_GROUP_FILTERS;
   const groupOpen = group !== null;
   const groupResults = useMemo(
     () => groupOpen
-      ? filterMonthlyExclusions(results.rows, { query, from, to, last4, category, minimum, maximum })
+      ? filterMonthlyExclusions(results.rows, { query, from, to, last4, category, channel, minimum, maximum })
       : results,
-    [results, groupOpen, query, from, to, last4, category, minimum, maximum],
+    [results, groupOpen, query, from, to, last4, category, channel, minimum, maximum],
   );
   const matchedRows = groupResults.rows;
   const totals = useMemo(
@@ -433,23 +445,26 @@ export default function PulseMonthDialog({
                 </button>
               </div>
               <div className="pulse-group-filters">
-                <label className="field">
-                  <span>{t('交易类型')}</span>
-                  <select
-                    aria-label={t('交易类型')}
-                    value={category}
-                    onChange={(event) => changePage(0, { category: event.target.value })}
-                  >
-                    <option value="all">
-                      {t('全部类型')} · {t('{count} 笔', { count: exclusionCount(groupResults) })}
-                    </option>
-                    {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
-                      <option key={key} value={key}>
-                        {t(label)} · {t('{count} 笔', { count: groupResults.counts[key] })}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <CountFilter
+                  label="交易类型"
+                  value={category}
+                  allLabel="全部类型"
+                  total={exclusionCount(groupResults)}
+                  counts={Object.entries(groupResults.counts)}
+                  optionLabel={(key) => t(CATEGORY_LABELS[key])}
+                  onChange={(category) => changePage(0, { category })}
+                  t={t}
+                />
+                <CountFilter
+                  label="支付渠道"
+                  value={channel}
+                  allLabel="全部渠道"
+                  total={groupResults.channelTotal}
+                  counts={groupResults.channelCounts}
+                  optionLabel={(key) => t(channelText(key))}
+                  onChange={(channel) => changePage(0, { channel })}
+                  t={t}
+                />
                 <CardSuffixFilter
                   last4={last4}
                   results={groupResults}
@@ -610,13 +625,13 @@ export default function PulseMonthDialog({
                       {day !== tx.day && ` · ${t('记账日期')} ${tx.day}`}
                     </small>
                     <small>
-                      {t(channelText(tx.channel?.key))}
+                      {t(channelText(excluded ? exclusionChannel(tx) : tx.channel?.key))}
                       {suffix !== 'missing'
                         ? ` · •••• ${suffix}`
                         : excluded &&
                           results.cardCounts.size > 1 &&
                           ` · ${t('末四位未记录')}`}
-                      {tx.channel?.uncertain && ` · ${t('待确认渠道')}`}
+                      {!excluded && tx.channel?.uncertain && ` · ${t('待确认渠道')}`}
                     </small>
                   </td>
                   <td data-label={t(columns[1])}>

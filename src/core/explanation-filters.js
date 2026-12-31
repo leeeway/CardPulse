@@ -1,5 +1,5 @@
 import { MONTHLY_EXCLUSIONS } from './rewards.js';
-import { categoryForTransaction } from './review.js';
+import { categoryForTransaction, REVIEW_CHANNELS } from './review.js';
 import {
   currencyAmountMatcher,
   parseAmountBound,
@@ -47,6 +47,12 @@ const exclusionComparators = {
   amountDesc: (a, b) => compareValues(b.amount, a.amount),
 };
 
+export function exclusionChannel({ channel }) {
+  return !channel?.uncertain && REVIEW_CHANNELS.includes(channel?.key)
+    ? channel.key
+    : 'unknown';
+}
+
 function emptyCategoryCounts() {
   return { spend: 0, credit: 0, repayment: 0, fee: 0 };
 }
@@ -60,6 +66,7 @@ export function filterMonthlyExclusions(
     to = '',
     last4 = 'all',
     category = 'all',
+    channel = 'all',
     currency = '',
     minimum = '',
     maximum = '',
@@ -75,6 +82,8 @@ export function filterMonthlyExclusions(
   const reasonCounts = new Map();
   const cardCounts = new Map();
   const counts = emptyCategoryCounts();
+  const channelCounts = new Map();
+  let channelTotal = 0;
   let cardTotal = 0;
   const rows = [];
   let total = 0;
@@ -82,6 +91,8 @@ export function filterMonthlyExclusions(
     // Keep zero-count options visible as the other filters change.
     const key = entry.reason;
     const suffix = cardSuffix(entry.transaction);
+    const payment = exclusionChannel(entry.transaction);
+    if (!channelCounts.has(payment)) channelCounts.set(payment, 0);
     if (!cardCounts.has(suffix)) cardCounts.set(suffix, 0);
     if (!reasonCounts.has(key)) reasonCounts.set(key, 0);
     // entry.day is the same effective transaction date used for monthly rewards.
@@ -97,8 +108,16 @@ export function filterMonthlyExclusions(
     const matchesReason = reason === 'all' || reason === key;
     const matchesCard = last4 === 'all' || last4 === suffix;
     const type = categoryForTransaction(entry.transaction);
-    if (matchesReason && matchesCard && Object.hasOwn(counts, type)) counts[type]++;
-    if (category !== 'all' && category !== type) continue;
+    const matchesType = category === 'all' || category === type;
+    const matchesChannel = channel === 'all' || channel === payment;
+    if (matchesReason && matchesCard) {
+      if (matchesChannel && Object.hasOwn(counts, type)) counts[type]++;
+      if (matchesType) {
+        channelCounts.set(payment, channelCounts.get(payment) + 1);
+        channelTotal++;
+      }
+    }
+    if (!matchesType || !matchesChannel) continue;
     if (matchesReason) {
       cardCounts.set(suffix, cardCounts.get(suffix) + 1);
       cardTotal++;
@@ -116,6 +135,8 @@ export function filterMonthlyExclusions(
     reasonCounts,
     total,
     counts,
+    channelCounts,
+    channelTotal,
     cardCounts,
     cardTotal,
     dateError,
